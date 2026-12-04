@@ -6578,12 +6578,16 @@ const INTERACT = { npcX: 50, npcY: 40, portalX: 34, portalY: 24 };
  * EXP needed to go from `level` to `level + 1`.
  * Levels 1–10 use a hand-tuned table so beginners level quickly
  * (about 5–8 minutes of play to reach Level 10). After that the
- * curve becomes steeper.
+ * curve becomes steeper. The progression is reduced by 70% for levels 1-10,
+ * 50% for levels 10-30, and 40% after level 30.
  */
 const EXP_TABLE = [0, 10, 20, 32, 48, 66, 88, 115, 145, 180];   // Phase 7: about half the old curve
 function expToNext(level) {
-  if (level < EXP_TABLE.length) return EXP_TABLE[level];
-  return Math.floor(5.2 * level * level + 10 * level);
+  const base = level < EXP_TABLE.length
+    ? EXP_TABLE[level]
+    : Math.floor(5.2 * level * level + 10 * level);
+  const multiplier = level < 10 ? 0.3 : level < 30 ? 0.5 : 0.6;
+  return Math.max(1, Math.floor(base * multiplier));
 }
 
 const rand = (a, b) => a + Math.random() * (b - a);
