@@ -19420,7 +19420,8 @@ const NPC_MAP = {};
 for (const id in MAPS) for (const n of MAPS[id].npcs || []) NPC_MAP[n.id] = id;
 
 function drawBountyBoard(ctx, d, T, t) {
-  const x = d.x, y = d.y;
+  // Board spots are stored by x only; anchor the board to the current map's ground.
+  const x = d.x, y = Number.isFinite(d.y) ? d.y : groundOf(game.map).y;
   ctx.fillStyle = '#6b4428';
   ctx.fillRect(x - 46, y - 92, 7, 92); ctx.fillRect(x + 39, y - 92, 7, 92);
   ctx.fillStyle = '#a8703c'; roundRectPath(ctx, x - 52, y - 100, 104, 68, 6); ctx.fill();
