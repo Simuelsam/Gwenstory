@@ -298,6 +298,12 @@ kbd {
 .shopwin { width: 470px; }
 .shop-top { display: flex; align-items: center; gap: 10px; padding: 8px 12px 0; }
 #shop-portrait { flex: 0 0 90px; border-radius: 12px; background: radial-gradient(circle at 50% 40%, #fffbe8, #f3d9a8 70%); border: 2px solid #d8c29b; }
+#shop-friendship { margin:0 12px 6px; padding:7px 9px; background:#fff0e7; border:1px solid #e0bbae; border-radius:8px; }
+.shop-hearts-row { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; }
+#shop-hearts { color:#a68a86; font-size:17px; white-space:nowrap; }
+#shop-hearts .earned { color:#a52947; }
+#shop-heart-count,#shop-friendship-reward { font-size:11px; color:#674435; }
+#shop-band-claim { margin-top:5px; }
 #shop-greeting { font-style: italic; color: #6b4a2e; font-size: 14px; }
 .shop-list { height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; padding-right: 4px; }
 .shop-row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; background: rgba(255,255,255,0.55); border: 1px solid #e3cfa8; border-radius: 10px; }
@@ -427,6 +433,19 @@ kbd {
 .btn-secondary:hover { filter: brightness(1.08); }
 
 #title-screen { background: linear-gradient(rgba(30,40,90,0.25), rgba(20,25,60,0.55)); }
+#account-panel {width:min(340px,90vw);border:2px solid #aa7950;border-radius:16px;background:#fff7e5;color:#4a301e;padding:18px;font:14px var(--ui-font)}
+#account-panel::backdrop {background:#201827aa}
+#account-panel h2 {margin:0 0 12px}
+#account-form label:not([hidden]) {display:grid;gap:3px;margin:9px 0;text-align:left}
+#account-form input {padding:7px;border:1px solid #ab8c6c;border-radius:5px}
+.account-tabs {display:flex;gap:4px}
+.account-tabs button {background:#efe3c9;padding:6px;border:1px solid #ab8c6c;border-radius:5px}
+.account-tabs [aria-pressed=true] {background:#67472c;color:white}
+#account-sync:not([hidden]) {position:fixed;right:8px;bottom:6px;max-width:min(350px,75vw);z-index:2000;background:#304a40;color:white;border:0;border-radius:6px;padding:4px 8px;font-size:11px}
+#account-sync.account-alert {background:#813e22}
+#account-mode,#account-menu-status {font-size:12px}
+#account-recovery-code {overflow-wrap:anywhere;user-select:all}
+#account-panel [hidden],#account-open[hidden] {display:none}
 .title-panel {
   width: 470px; padding: 22px 30px 18px; text-align: center; color: #4a2f1a;
   background: linear-gradient(rgba(255,246,227,0.96), rgba(241,223,189,0.96));
@@ -908,6 +927,7 @@ window.addEventListener('error', function (e) {
             <div class="eq-slot" data-slot="gloves"></div>
             <div class="eq-slot" data-slot="accessory"></div>
             <div class="eq-slot" data-slot="necklace"></div>
+            <div class="eq-slot" data-slot="band"></div>
           </div>
         </div>
         <div id="equip-summary"></div>
@@ -954,6 +974,7 @@ window.addEventListener('error', function (e) {
             <h4>Game</h4>
             <div id="menu-save-info" class="save-info"></div>
             <div class="menu-btns">
+              <button class="mini-btn" id="account-menu-button" hidden>Account</button><span id="account-menu-status"></span>
               <button class="btn-primary small" id="btn-save">💾 Save Now</button>
               <button class="btn-secondary small" id="btn-saves">📂 Saves · Export · Import</button>
               <button class="btn-secondary small red" id="btn-newgame">🏠 Title Screen</button>
@@ -1013,6 +1034,11 @@ window.addEventListener('error', function (e) {
       <div class="shop-top">
         <canvas id="shop-portrait" width="90" height="90"></canvas>
         <div id="shop-greeting"></div>
+      </div>
+      <div id="shop-friendship" class="hidden">
+        <div class="shop-hearts-row"><strong>Friendship</strong><span id="shop-hearts" aria-hidden="true"></span><span id="shop-heart-count"></span></div>
+        <div id="shop-friendship-reward"></div>
+        <button type="button" id="shop-band-claim" class="mini-btn hidden"></button>
       </div>
       <div class="tabs">
         <button class="tab active" data-shop="buy">🛒 Buy</button>
@@ -1113,7 +1139,7 @@ window.addEventListener('error', function (e) {
             </div>
             <div class="keygroup">
               <h4>Equipment</h4>
-              <p class="small dark">8 slots: Weapon, Hat, Top, Bottom, Shoes, Gloves, Accessory and Necklace. Rings go in Accessory. Gear adds Attack, Defence and bonus stats, and <b>changes how your character looks</b>. Hover over an item to compare it with what you're wearing.</p>
+              <p class="small dark">9 slots: Weapon, Hat, Top, Bottom, Shoes, Gloves, Accessory, Necklace and Band. Rings go in Accessory. Gear adds Attack, Defence and bonus stats, and <b>changes how your character looks</b>. Hover over an item to compare it with what you're wearing.</p>
             </div>
             <div class="keygroup">
               <h4>Shops</h4>
@@ -1311,6 +1337,7 @@ window.addEventListener('error', function (e) {
         <div class="tagline">A cosy little side-scrolling adventure</div>
         <div class="credit-tag">✨ Brought to you by <b>Samuel</b> from <b>SPF AIPO</b> ✨</div>
         <canvas id="preview" width="180" height="170"></canvas>
+        <div><button type="button" class="mini-btn" id="account-open" hidden>Log in / Create account</button> <span id="account-mode">Browser saves</span></div>
         <div id="title-save" class="title-save hidden"></div>
         <div class="title-buttons">
           <button class="btn-primary hidden" id="btn-continue">▶ Continue</button>
@@ -1328,6 +1355,28 @@ window.addEventListener('error', function (e) {
     </div>
   </div>
 
+<dialog id="account-panel">
+  <h2>Gwenstory account</h2>
+  <form id="account-form">
+    <div class="account-tabs">
+      <button type="button" data-account-mode="login">Log in</button>
+      <button type="button" data-account-mode="register">Create account</button>
+      <button type="button" data-account-mode="recover">Recover</button>
+    </div>
+    <label>Username <input id="account-user" autocomplete="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+"></label>
+    <label id="account-pass-label">Password <input id="account-pass" type="password" autocomplete="current-password" required minlength="8" maxlength="128"></label>
+    <label id="account-room-label" hidden>Room key (if set by host) <input id="account-room" type="password"></label>
+    <label id="account-code-label" hidden>Recovery code <input id="account-code" autocomplete="off"></label>
+    <button id="account-submit" class="btn-primary">Log in</button>
+  </form>
+  <p id="account-note" role="status"></p>
+  <p id="account-recovery" hidden>Keep this code to recover your account.<br><code id="account-recovery-code"></code></p>
+  <div id="account-backups"></div>
+  <button id="account-reload" class="mini-btn" hidden>Reload account slots</button>
+  <button id="account-signout" class="mini-btn" hidden>Log out</button>
+  <button id="account-close" class="mini-btn">Close</button>
+</dialog>
+<button type="button" id="account-sync" hidden aria-live="polite"></button>
   <!-- Load order matters: data first, then drawing, then the engine. -->
   <script>
 /* ===== audio.js ===== */
@@ -1855,10 +1904,10 @@ const RARITY = {
   epic:     { name: 'Epic',     color: '#d68cff', ui: '#8a3fd1' },
 };
 
-const SLOTS = ['weapon', 'hat', 'top', 'bottom', 'shoes', 'gloves', 'accessory', 'necklace'];
-const SLOT_NAMES = { weapon: 'Weapon', hat: 'Hat', top: 'Top', bottom: 'Bottom', shoes: 'Shoes', gloves: 'Gloves', accessory: 'Accessory', necklace: 'Necklace' };
-const STAT_NAMES = { str: 'STR', dex: 'DEX', int: 'INT', luk: 'LUK', hp: 'Max HP', mp: 'Max MP', speed: 'Speed', stance: 'Stance', crit: 'Crit Rate', critDamage: 'Crit Damage' };
-const PERCENT_STATS = new Set(['speed','stance','crit','critDamage']);
+const SLOTS = ['weapon', 'hat', 'top', 'bottom', 'shoes', 'gloves', 'accessory', 'necklace', 'band'];
+const SLOT_NAMES = { weapon: 'Weapon', hat: 'Hat', top: 'Top', bottom: 'Bottom', shoes: 'Shoes', gloves: 'Gloves', accessory: 'Accessory', necklace: 'Necklace', band: 'Band' };
+const STAT_NAMES = { str: 'STR', dex: 'DEX', int: 'INT', luk: 'LUK', hp: 'Max HP', mp: 'Max MP', speed: 'Speed', stance: 'Stance', crit: 'Crit Rate', critDamage: 'Crit Damage', finalDamage: 'Final Damage', damageReduction: 'Damage Taken Reduction' };
+const PERCENT_STATS = new Set(['speed','stance','crit','critDamage','finalDamage','damageReduction']);
 
 const INV_TABS = [
   { id: 'equip', name: 'Equip' },
@@ -6632,7 +6681,7 @@ function createPlayer(name, look) {
     maxHp: 50, hp: 50, maxMp: 20, mp: 20,
     gold: 150,
     inv: createInventory(),
-    equip: { weapon: 'woodenSword', hat: null, top: null, bottom: null, shoes: null, gloves: null, accessory: null, necklace: null },
+    equip: { weapon: 'woodenSword', hat: null, top: null, bottom: null, shoes: null, gloves: null, accessory: null, necklace: null, band: null },
     quick: ['smallHp', 'smallMp', null, null],
     speedMult: 1,
     // Physics / animation
@@ -6974,6 +7023,7 @@ function hurtPlayer(rawDamage, fromX, source) {
   let dmg = Math.max(1, Math.round(rawDamage * rand(0.85, 1.15) - d.defence * 0.5));
   if (d.buffs.dmgReduce > 0) dmg = Math.max(1, Math.round(dmg * (1 - Math.min(60, d.buffs.dmgReduce) / 100)));
   dmg = dungeonSetHit(p, dmg);
+  dmg = Math.max(1, Math.round(dmg * (1 - (d.bonus.damageReduction || 0) / 100)));
   // Mana Shield: part of the damage drains MP instead of HP
   if (d.buffs.manaShield > 0 && p.mp > 0) {
     const absorb = Math.min(p.mp, Math.floor(dmg * d.buffs.manaShield / 100));
@@ -8327,17 +8377,21 @@ function spaceFor(p, id) {
 /** Add items, stacking where possible. Returns how many were actually added. */
 function rollsGearQuality(id) {
   const it = ITEMS[id];
-  return it?.type === 'equip';
+  return it?.type === 'equip' && it.slot !== 'band';
 }
 function gearQuality(value) { return Number.isInteger(value) && value >= 70 && value <= 130 ? value : 100; }
 function equipmentQuality(p, slot) {
   const record = p.flags?.gearQuality?.[slot];
   return record?.id === p.equip[slot] ? gearQuality(record?.value) : 100;
 }
-function qualityItem(it, quality) {
-  if (!rollsGearQuality(it.id) || quality === 100) return it;
+function equippedForge(p,slot) {
+  const record=p.flags?.gearQuality?.[slot];
+  return record?.forged===true && record.id===p.equip[slot];
+}
+function qualityItem(it, quality, forged=false) {
+  if (!rollsGearQuality(it.id) || (quality === 100 && !forged)) return it;
   const scale = value => Math.round(value * quality / 100);
-  return {...it,attack:scale(it.attack||0),defence:scale(it.defence||0),
+  return {...it,attack:Math.round((it.attack||0)*quality/100*(forged && it.slot==="weapon" ? 1.35 : 1)),defence:scale(it.defence||0),
     bonus:Object.fromEntries(Object.entries(it.bonus||{}).map(([key,value])=>[key,scale(value)]))};
 }
 function addItem(p, id, qty = 1, silent, crafted = false) {
@@ -8359,6 +8413,7 @@ function addItem(p, id, qty = 1, silent, crafted = false) {
       const n = Math.min(left, it.maxStack);
       bag[i] = { id, qty: n };
       if (rollsGearQuality(id)) {
+        if (it.slot==='weapon') bag[i].forged=crafted;
         bag[i].quality = crafted ? 80+Math.floor(Math.random()*41) :
           ['epic','legendary'].includes(it.rarity) ? 70+Math.floor(Math.random()*61) : 100;
       }
@@ -8421,7 +8476,7 @@ function equipBonus(p) {
   for (const slot of SLOTS) {
     const id = p.equip[slot];
     if (!id) continue;
-    const it = qualityItem(ITEMS[id],equipmentQuality(p,slot));
+    const it = qualityItem(ITEMS[id],equipmentQuality(p,slot),equippedForge(p,slot));
     b.attack += it.attack; b.defence += it.defence;
     for (const k in it.bonus) b[k] = (b[k] || 0) + it.bonus[k];
   }
@@ -8465,9 +8520,9 @@ function equipFromSlot(p, i, silent) {
     return;
   }
   const prev = p.equip[it.slot];
-  p.inv.equip[i] = prev ? { id: prev, qty: 1, quality: equipmentQuality(p,it.slot) } : null;
+  p.inv.equip[i] = prev ? { id: prev, qty: 1, quality: equipmentQuality(p,it.slot), forged:equippedForge(p,it.slot) } : null;
   p.equip[it.slot] = sl.id;
-  (p.flags.gearQuality ||= {})[it.slot] = {id:sl.id,value:gearQuality(sl.quality)};
+  (p.flags.gearQuality ||= {})[it.slot] = {id:sl.id,value:gearQuality(sl.quality),forged:sl.forged===true};
   recalcStats(p);
   invChanged();
   skillsChanged();
@@ -8490,7 +8545,7 @@ function unequip(p, slot, toIndex) {
   const bag = p.inv.equip;
   const i = toIndex != null && !bag[toIndex] ? toIndex : bag.findIndex(s => !s);
   if (i < 0) { addLog('Your Equip tab is full.', 'warn'); return; }
-  bag[i] = { id, qty: 1, quality: equipmentQuality(p,slot) };
+  bag[i] = { id, qty: 1, quality: equipmentQuality(p,slot), forged:equippedForge(p,slot) };
   p.equip[slot] = null;
   if(p.flags.gearQuality)delete p.flags.gearQuality[slot];
   recalcStats(p);
@@ -8711,7 +8766,7 @@ UI.invDirty = true;
 UI.shop = null;
 UI.drag = null;
 
-function invChanged() { UI.invDirty = true; }
+function invChanged() { UI.invDirty = true; if(game.player?.flags.friendship)questsChanged(); }
 
 /** Called every frame; rebuilds the item UIs only when something changed. */
 function flushInventoryUI() {
@@ -8791,12 +8846,14 @@ function renderQuickSlots() {
 }
 
 /* ---------- 6. UI: tooltips ---------- */
-function tooltipHTML(id, ctx, quality = 100) {
-  const p = game.player, it = qualityItem(ITEMS[id],quality), R = RARITY[it.rarity];
+function tooltipHTML(id, ctx, quality = 100, forged = ctx==='craft' && ITEMS[id]?.slot==='weapon') {
+  const p = game.player, it = qualityItem(ITEMS[id],quality,forged), R = RARITY[it.rarity];
   const kind = it.type === 'equip' ? SLOT_NAMES[it.slot] : { consumable: 'Consumable', material: 'Material', quest: 'Quest Item' }[it.type];
   let h = `<div class="tt-name" style="color:${R.color}">${it.name}</div>`;
   h += `<div class="tt-sub"><span class="tt-rar" style="border-color:${R.color};color:${R.color}">${R.name}</span> ${kind}</div>`;
   if(rollsGearQuality(id))h+=`<div class="tt-sub">Quality: ${quality}% of base stats</div>`;
+  if(it.slot==='weapon' && (forged || quality>=110)) h+='<div class="tt-sub">Opening critical hits can fell regular monsters at or below your level with a weapon within ten levels of the target.</div>';
+  if(forged) h+='<div class="tt-sub">Forged weapon: +35% weapon ATK before rounding.</div>';
   h += itemPowerLine(it);
   if (it.type === 'equip') {
     h += `<div class="tt-req${p.level < it.reqLevel ? ' bad' : ''}">Required level: ${it.reqLevel}</div>`;
@@ -8809,8 +8866,8 @@ function tooltipHTML(id, ctx, quality = 100) {
     if (lines.length) h += `<div class="tt-stats">${lines.join('<br>')}</div>`;
     // Compare with what's currently worn
     const cur = p.equip[it.slot];
-    if (ctx !== 'equipped' && (cur !== id || equipmentQuality(p,it.slot) !== quality)) {
-      const c = cur ? qualityItem(ITEMS[cur],equipmentQuality(p,it.slot)) : null;
+    if (ctx !== 'equipped' && (cur !== id || equipmentQuality(p,it.slot) !== quality || equippedForge(p,it.slot)!==forged)) {
+      const c = cur ? qualityItem(ITEMS[cur],equipmentQuality(p,it.slot),equippedForge(p,it.slot)) : null;
       const diff = [];
       const dA = it.attack - (c ? c.attack : 0), dD = it.defence - (c ? c.defence : 0);
       if (dA) diff.push(`<span class="${dA > 0 ? 'up' : 'down'}">ATK ${dA > 0 ? '+' : ''}${dA}</span>`);
@@ -8830,7 +8887,7 @@ function tooltipHTML(id, ctx, quality = 100) {
     h += `<div class="tt-stats">${ef.join('<br>')}</div>`;
   }
   h += `<div class="tt-desc">${it.desc || ''}</div>`;
-  if (ctx === 'shop-buy') h += `<div class="tt-price">Price: 💰 ${it.price.toLocaleString()}</div>`;
+  if (ctx === 'shop-buy') h += `<div class="tt-price">Price: 💰 ${(UI.shop ? shopOffer(game.player,UI.shop.npc,id)?.price ?? it.price : it.price).toLocaleString()}</div>`;
   else if (sellPrice(it) > 0) h += `<div class="tt-price">Sells for: 💰 ${sellPrice(it)}</div>`;
   const hint = {
     inv: it.type === 'equip' ? 'Double-click to equip' : it.type === 'consumable' ? 'Double-click to use · Right-click for quick slot' : '',
@@ -8896,21 +8953,29 @@ function renderShop() {
   if (!S) return;
   const p = game.player;
   document.querySelectorAll('#win-shop .tab').forEach(b => b.classList.toggle('active', b.dataset.shop === S.tab));
+  renderShopFriendship(p,S.npc);
   document.getElementById('shop-gold').textContent = p.gold.toLocaleString();
   const list = document.getElementById('shop-list');
   const scroll = list.scrollTop;
   let h = '';
   if (S.tab === 'buy') {
-    for (const id of S.npc.def.shop.items) {
+    const rare=FRIENDSHIP_FAVORS[S.npc.id]?.item;
+    const discount=friendshipDiscount(p,S.npc.id);
+    document.getElementById('shop-greeting').textContent = (S.npc.def.shop.greeting || '') +
+      (discount ? ' · Friendship discount: '+discount+'%' : '');
+    const items=S.npc.def.shop.items;
+    const offers=rare && friendship(p,S.npc.id)?.completed>=6 ? [...new Set([...items,rare])] : items;
+    for (const id of offers) {
+      const {price,stock}=shopOffer(p,S.npc,id);
       const it = ITEMS[id], R = RARITY[it.rarity];
-      const afford = p.gold >= it.price;
+      const afford = p.gold >= price && stock > 0;
       const stack = it.maxStack > 1;
       const short = it.effect ? tooltipEffectShort(it) : equipShort(it);
       h += `<div class="shop-row" data-item="${id}" data-ctx="shop-buy">` +
         `<div class="slot r-${it.rarity}"><img src="${getItemIconURL(id)}" alt=""></div>` +
-        `<div class="si"><div class="sn" style="color:${R.ui}">${it.name}</div><div class="sd">${short}</div></div>` +
-        `<div class="sp${afford ? '' : ' poor'}">💰 ${it.price.toLocaleString()}</div>` +
-        (stack ? `<input class="qty-in" type="number" min="1" max="100" value="1" data-qty="${id}">` : '<div class="qty-pad"></div>') +
+        `<div class="si"><div class="sn" style="color:${R.ui}">${it.name}</div><div class="sd">${short}${Number.isFinite(stock) ? (stock ? ` · Trusted stock: ${stock}` : ` · Restocks after your next favor`) : ''}</div></div>` +
+        `<div class="sp${afford ? '' : ' poor'}">💰 ${price.toLocaleString()}</div>` +
+        (stack ? `<input class="qty-in" type="number" min="1" max="${Math.max(1,Math.min(100,stock))}" value="1" data-qty="${id}">` : '<div class="qty-pad"></div>') +
         `<button class="mini-btn buy" data-buy="${id}" ${afford ? '' : 'disabled'}>Buy</button></div>`;
     }
   } else {
@@ -8954,11 +9019,16 @@ function equipShort(it) {
 function buyItem(id, qty) {
   const p = game.player, it = ITEMS[id];
   qty = clamp(Math.floor(qty) || 1, 1, 100);
-  const cost = it.price * qty;
+  if(!UI.shop || UI.shop.tab!=='buy')return;
+  const offer=shopOffer(p,UI.shop.npc,id);
+  if(!offer||qty>offer.stock){addLog('That quantity is unavailable from this merchant.','warn');return;}
+  const cost = offer.price * qty;
   if (p.gold < cost) { addLog(`Not enough gold. You need ${cost} gold.`, 'warn'); GameAudio.play('locked'); return; }
   if (spaceFor(p, id) < qty) { addLog('Not enough space in your inventory.', 'warn'); GameAudio.play('locked'); return; }
   p.gold -= cost;
+  if(Number.isFinite(offer.stock)) friendship(p,UI.shop.npc.id).purchases=(friendship(p,UI.shop.npc.id).purchases||0)+qty;
   addItem(p, id, qty);
+  if(Number.isFinite(offer.stock))saveGame(true);
   GameAudio.play('buy');
   addLog(`Bought ${it.name}${qty > 1 ? ' ×' + qty : ''} for ${cost} gold.`, 'info');
 }
@@ -9062,7 +9132,8 @@ function setupInventoryUI() {
     if (!ctx) ctx = el.classList.contains('eq-slot') ? 'equipped' : el.classList.contains('qs') ? 'qs' : 'inv';
     const quality=ctx === "equipped" ? equipmentQuality(game.player,el.dataset.slot) :
       el.dataset.src === "inv" ? gearQuality(game.player.inv[el.dataset.tab]?.[el.dataset.i]?.quality) : 100;
-    showTooltip(tooltipHTML(el.dataset.item, ctx, quality), e.clientX, e.clientY);
+    const forged=ctx==='equipped' ? equippedForge(game.player,el.dataset.slot) : ctx==='craft' ? ITEMS[el.dataset.item]?.slot==='weapon' : game.player.inv[el.dataset.tab]?.[el.dataset.i]?.forged===true;
+    showTooltip(tooltipHTML(el.dataset.item, ctx, quality,forged), e.clientX, e.clientY);
   });
 
   /* Drag & drop
@@ -9269,6 +9340,19 @@ function pickTargets(box, max, fromX) {
     .slice(0, max);
 }
 
+// Lock the primary target and facing for the whole strike, including multi-hit skills.
+function resolveCloseHits(p, targets, spec, originX, hits) {
+  for (const [index, m] of targets.entries()) {
+    let strike = spec;
+    if (p.jobId === 'rogue') {
+      const behind = (originX - m.x) * m.facing < -4;
+      const bonus = (index === 0 ? .15 : 0) + (behind ? .30 : 0);
+      strike = {...spec, mult:spec.mult * (1 + bonus)};
+    }
+    for (let line = 0; line < hits; line++) dealDamage(p,m,strike,line,originX);
+  }
+}
+
 function performSkill(p, sk, lv) {
   if (sk.type === 'ultimate') { castMapUltimate(p, sk); return; }
   const spec = hitSpec(sk, lv);
@@ -9282,9 +9366,7 @@ function performSkill(p, sk, lv) {
       game.lastAttackBox = { box, t: 0.25 };
       game.effects.push({ type: sk.fx || 'slash', x: p.x + p.facing * 30, y: p.y - 30, facing: p.facing, t: 0, dur: sk.fxDur || (sk.fx === 'power' ? 0.3 : 0.2) });
       if (spec.shake) addShake(spec.shake * 0.5);
-      for (const m of pickTargets(box, targets, p.x)) {
-        for (let h = 0; h < spec.hits; h++) dealDamage(p, m, spec, h, p.x);
-      }
+      resolveCloseHits(p, pickTargets(box, targets, p.x), spec, p.x, spec.hits);
       break;
     }
     case 'around': {
@@ -9292,9 +9374,7 @@ function performSkill(p, sk, lv) {
       const box = { x1: p.x - r.x, x2: p.x + r.x, y1: p.y - r.y, y2: p.y + 8 };
       game.lastAttackBox = { box, t: 0.25 };
       game.effects.push({ type: sk.fx || 'whirl', x: p.x, y: p.y - 30, gy: p.y, r: r.x, facing: p.facing, t: 0, dur: sk.fxDur || 0.35 });
-      for (const m of pickTargets(box, targets, p.x)) {
-        for (let h = 0; h < spec.hits; h++) dealDamage(p, m, spec, h, p.x);
-      }
+      resolveCloseHits(p, pickTargets(box, targets, p.x), spec, p.x, spec.hits);
       if (spec.shake) addShake(spec.shake);
       break;
     }
@@ -9321,11 +9401,33 @@ function performDash(p, sk, lv, spec, targets) {
   game.effects.push({ type: 'dashline', x1: startX, x2: endX, y: p.y - 30, t: 0, dur: 0.25 });
   p.x = endX;
   p.ghost = 0.5;
-  for (const m of pickTargets(box, targets, startX)) dealDamage(p, m, spec, 0, startX);
+  resolveCloseHits(p, pickTargets(box, targets, startX), spec, startX, 1);
   if (spec.shake) addShake(spec.shake);
 }
 
 /* ---------- 4. Damage ---------- */
+function shotKnockback(spec, def) {
+  const force = spec.archerShot && !def.rank ? Math.max(260,spec.kb*1.45) : spec.kb;
+  return force * (1-def.kbResist);
+}
+function fieldHit(m, level, weaponTier, crit, damage, attacker, now) {
+  if (m.def.rank || m.evt || m.def.evtOnly) return damage;
+  const qualified = weaponTier > 0 && weaponTier >= m.def.level-10 && level >= m.def.level;
+  if (qualified && crit && m.hp === m.def.hp) return Math.max(damage,m.hp);
+  if (qualified || level > m.def.level+5) return damage;
+  if (m.hp === m.def.hp && m.openingUntil == null) {
+    m.openingUntil=now+.38;
+    m.openingAttacker=attacker;
+  }
+  if (m.openingAttacker===attacker && now<=m.openingUntil)
+    return Math.min(damage,Math.max(0,m.hp-Math.ceil(m.def.hp*.20)));
+  return damage;
+}
+function fieldWeaponTier(p) {
+  const weapon=ITEMS[p.equip.weapon];
+  if (!weapon || !(equippedForge(p,'weapon') || equipmentQuality(p,'weapon')>=110)) return 0;
+  return Math.max(1,weapon.reqLevel||1);
+}
 function dealDamage(p, m, spec, lineIndex, fromX) {
   if (m.dead) return;
   const d = getDerived(p);
@@ -9348,18 +9450,20 @@ function dealDamage(p, m, spec, lineIndex, fromX) {
   if (crit) dmg *= d.critMult;
   dmg = Math.max(1, Math.round(dmg - md.defence * 0.5));
 
-  dmg = Math.max(1, Math.round(dmg * 0.5));
+  dmg = Math.max(1, Math.round(dmg * 0.5 * (1 + (d.bonus.finalDamage || 0) / 100)));
+  dmg=fieldHit(m,p.level,fieldWeaponTier(p),crit,dmg,'solo',game.time);
   m.hp -= dmg;
-  if (spec.debuff) applyRangerDebuff(m,spec.debuff,dmg);
+
   spawnText(m.x, headY, String(dmg), crit ? 'crit' : 'hit');
 
-  const kb = spec.kb * (1 - md.kbResist);
+  const kb = shotKnockback(spec, md);
   if (kb > 0) {
     m.vx = dir * kb;
     m.hurtTimer = 0.35;
     if (m.onGround) { m.vy = -150; m.onGround = false; }
-    m.facing = -dir;
+    if (!(m.tauntUntil > game.time)) m.facing = -dir;
   }
+  if (spec.debuff) applyRangerDebuff(m,spec.debuff,dmg);
   m.squash = 0.3;
 
   const sx = m.x - dir * md.w * 0.3, sy = m.y - md.h * 0.5;
@@ -9389,7 +9493,7 @@ function buildProjectile(p, sk, spec, targets, i, n) {
     vx: drop ? p.facing * 160 : p.facing * pr.speed,
     vy: drop ? 560 : pr.lift ? -pr.lift : (pr.spread && n > 1 ? (i - (n - 1) / 2) * pr.spread : 0), g: drop ? 700 : (pr.gravity || 0),
     facing: p.facing, dist: 0, range: pr.range, pierce: pr.pierce || 1,
-    radius: pr.radius || 0, targets, spec, hitList: [], t: 0,
+    radius: pr.radius || 0, targets, spec: p.jobId==='ranger' ? {...spec, archerShot:true} : spec, hitList: [], t: 0,
   };
 }
 
@@ -10350,12 +10454,15 @@ function renderQuestWindow() {
   };
   document.querySelectorAll('#win-quests .tab').forEach(b => {
     b.classList.toggle('active', b.dataset.qtab === UI.questTab);
-    const n = b.dataset.qtab === 'available' ? ids.filter(id => questState(p, id) === 'available').length : groups[b.dataset.qtab].length;
+    const favors=b.dataset.qtab==='active' ? Object.keys(FRIENDSHIP_FAVORS).filter(id=>friendship(p,id)?.active).length : 0;
+    const n = b.dataset.qtab === 'available' ? ids.filter(id => questState(p, id) === 'available').length : groups[b.dataset.qtab].length+favors;
     b.querySelector('.cnt').textContent = n || '';
   });
   const list = groups[UI.questTab];
   const empty = { active: 'No quests in progress. Talk to NPCs with a <b class="mk">!</b> above their heads.', available: 'No new quests right now.', done: 'No quests completed yet.' }[UI.questTab];
-  document.getElementById('quest-list').innerHTML = list.length ? list.map(id => questCardHTML(p, id)).join('') : `<div class="shop-empty">${empty}</div>`;
+  const favors=UI.questTab==='active' ? activeFavorCards(p) : '';
+  document.getElementById('quest-list').innerHTML = favors +
+    (list.length ? list.map(id => questCardHTML(p, id)).join('') : favors ? '' : `<div class="shop-empty">${empty}</div>`);
 }
 
 function renderQuestTracker() {
@@ -10429,6 +10536,7 @@ let currentSlot = null;             // slot number (1..3) being played
 function slotKey(n) { return SLOT_PREFIX + n; }
 
 function readSlot(n) {
+  if (window.gwenAccount?.active) return gwenAccount.read(n);
   try {
     const raw = localStorage.getItem(slotKey(n));
     return raw ? JSON.parse(raw) : null;
@@ -10436,6 +10544,7 @@ function readSlot(n) {
 }
 
 function writeSlot(n, data) {
+  if (window.gwenAccount?.active) return gwenAccount.write(n, data);
   try {
     localStorage.setItem(slotKey(n), JSON.stringify(data));
     localStorage.setItem(LAST_SLOT_KEY, String(n));
@@ -10447,6 +10556,7 @@ function writeSlot(n, data) {
 }
 
 function deleteSlot(n) {
+  if (window.gwenAccount?.active) return gwenAccount.write(n, null);
   try { localStorage.removeItem(slotKey(n)); } catch (e) { /* ignore */ }
 }
 
@@ -10470,6 +10580,7 @@ function firstEmptySlot() {
 
 /** Move a Phase 5 single save into Slot 1 (only once, never overwrites). */
 function migrateLegacySave() {
+  if (window.gwenAccount?.active) return;
   try {
     const raw = localStorage.getItem(LEGACY_KEY);
     if (!raw) return;
@@ -10488,7 +10599,7 @@ function hasSave() { return !!latestSlot(); }
 /* ---------- 2. Save & load ---------- */
 function buildSaveData() {
   const p = game.player;
-  const data = { format: SAVE_FORMAT, version: 2, savedAt: Date.now(), mapId: game.mapId, x: Math.round(p.x), y: Math.round(p.y), dayTime: game.dayTime || 0 };
+  const data = { format: SAVE_FORMAT, version: SAVE_VERSION, savedAt: Date.now(), mapId: game.mapId, x: Math.round(p.x), y: Math.round(p.y), dayTime: game.dayTime || 0 };
   for (const k of SAVE_FIELDS) data[k] = p[k];
   // Fainted players are saved in town at full HP
   if (game.state === 'dead') { data.mapId = game.map.returnMap || game.mapId; data.x = null; data.y = null; data.hp = p.maxHp; }
@@ -10499,8 +10610,8 @@ function buildSaveData() {
 function saveGame(quiet) {
   if (!game.player || game.state === 'title' || !currentSlot) return false;
   if (!writeSlot(currentSlot, buildSaveData())) return false;
-  flashSaveIcon();
-  if (!quiet) { addLog(`💾 Game saved to Slot ${currentSlot}.`, 'info'); GameAudio.play('save'); }
+  if (!window.gwenAccount?.active) flashSaveIcon();
+  if (!quiet && !window.gwenAccount?.active) { addLog(`💾 Game saved to Slot ${currentSlot}.`, 'info'); GameAudio.play('save'); }
   refreshMenu();
   return true;
 }
@@ -10862,7 +10973,7 @@ function showImportPreview() {
     <div class="small dark">Choose a slot to import into:</div>
     <div class="sc-btns">${[1, 2, 3].map(n => {
       const s = readSlot(n);
-      const busy = currentSlot === n && game.state !== 'title';
+      const busy = (currentSlot === n && game.state !== 'title') || (window.gwenAccount?.active && s);
       return `<button class="mini-btn${s ? '' : ' play'}" data-imp="${n}" ${busy ? 'disabled title="You are playing this slot"' : ''}>Slot ${n}${s ? ' (replace ' + escapeHTML(s.name) + ')' : ' (empty)'}</button>`;
     }).join('')}<button class="mini-btn" id="ib-close">Cancel</button></div>`;
   const p = playerFromData(data), c = document.getElementById('ib-canvas'), ctx = c.getContext('2d');
@@ -10872,7 +10983,7 @@ function showImportPreview() {
   box.querySelectorAll('[data-imp]').forEach(b => b.onclick = () => {
     const n = +b.dataset.imp, old = readSlot(n);
     const doIt = () => {
-      writeSlot(n, Object.assign({}, data, { savedAt: Date.now() }));
+      if (!writeSlot(n, Object.assign({}, data, { savedAt: Date.now() }))) return;
       addLog(`📥 Imported ${data.name} into Slot ${n}.`, 'info');
       GameAudio.play('questDone');
       UI.importData = null;
@@ -10970,6 +11081,7 @@ function setupSaveUI() {
   document.getElementById('btn-newgame').addEventListener('click', () => {
     askConfirm('Back to the title screen?', 'Your game will be saved first. From the title you can start a new character or pick another slot.', 'Save & go to title', () => {
       saveGame(true);
+      if (window.gwenAccount?.active) { void gwenAccount.exit(); return; }
       location.reload();
     });
   });
@@ -11009,7 +11121,7 @@ function setupSaveUI() {
   document.getElementById('sfx-on').addEventListener('change', e => { GameAudio.setSfxOn(e.target.checked); syncSoundButton(); });
   document.getElementById('sfx-vol').addEventListener('input', e => { GameAudio.sfxVolume = e.target.value / 100; GameAudio.saveSettings(); });
 
-  window.addEventListener('beforeunload', () => { if (game.state === 'playing') saveGame(true); });
+  window.addEventListener('beforeunload', () => { if (!window.gwenAccount?.leaving && game.state === 'playing') saveGame(true); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && game.state === 'playing') saveGame(true); });
   refreshTitle();
 }
@@ -11347,8 +11459,8 @@ function monsterKillXP(def, playerLevel) {
     level < 10 ? .24 : level < 30 ? .04 : .0125;
   const partyBonus = def.rank ? partyMult(def.party || 1).exp : 1;
   const multiplier = expMultiplier(def.level, playerLevel);
-  const cap = expToNext(level) * share * partyBonus;
-  return Math.max(1, Math.round(Math.min(def.exp * multiplier, cap * Math.min(1, multiplier))));
+  const cap = rewardCurve(level) * share * partyBonus;
+  return Math.max(1, Math.round(Math.min(def.exp * multiplier, cap * Math.min(1, multiplier)) * (def.rank ? 1 : .75)));
 }
 function expMultiplier(monLevel, playerLevel) {
   const diff = monLevel - playerLevel;
@@ -13727,7 +13839,7 @@ function tuneItem(it, target) {
 }
 const STARS = { common: 1, uncommon: 2, rare: 3, epic: 4, legendary: 5 };
 function itemPowerLine(it) {
-  if (it.type !== 'equip') return '';
+  if (it.type !== 'equip' || it.slot === 'band') return '';
   const pct = Math.round(powerRatio(it) * 100);
   return `<div class="tt-pow">Power ${'★'.repeat(STARS[it.rarity])}${'☆'.repeat(5 - STARS[it.rarity])} · ${pct}% of standard Lv. ${it.reqLevel} gear</div>`;
 }
@@ -14004,7 +14116,7 @@ function renderCraft() {
   list.innerHTML = rows.map(r => {
     const it = ITEMS[r.result], RR = RARITY[it.rarity], why = craftProblem(p, r);
     const locked = !recipeUnlocked(p, r) || (r.blueprint && !p.flags['blueprint:'+r.blueprint]);
-    const short = it.effect ? tooltipEffectShort(it) : it.type === 'material' ? 'Crafting material' : equipShort(it);
+    const short = it.effect ? tooltipEffectShort(it) : it.type === 'material' ? 'Crafting material' : equipShort(it.slot==='weapon'?qualityItem(it,100,true):it);
     const mats = Object.entries(r.mats).map(([m, n]) => {
       const have = countItem(p, m);
       return `<span class="cm${have >= n ? ' ok' : ''}" data-item="${m}"><img src="${getItemIconURL(m)}" alt="">${have}/${n}</span>`;
@@ -14176,6 +14288,7 @@ function itemFitsJob(it, d) {
 
 /** Makes a save from any version safe for this version. Returns { data, notes }. */
 function repairSave(raw) {
+  if (raw.version > SAVE_VERSION) throw Error('This save requires a newer Gwenstory release.');
   const d = JSON.parse(JSON.stringify(raw));
   const notes = [];
   // Format upgrades
@@ -14228,10 +14341,14 @@ function repairSave(raw) {
 
   // Items: gather everything (bag + stash + gear that no longer fits), then repack
   const pile = [];
-  const addPile = (id, qty, quality) => { if (id && qty > 0) pile.push({ id: alias(ITEM_ALIASES, id), qty: Math.floor(qty), quality }); };
-  for (const tab of Object.values(d.inv || {})) if (Array.isArray(tab)) for (const sl of tab) if (sl) addPile(sl.id, +sl.qty || 1, sl.quality);
-  for (const sl of d.stash) addPile(sl.id, +sl.qty || 1, sl.quality);
+  const addPile = (id, qty, quality, forged) => { if (id && qty > 0) pile.push({ id: alias(ITEM_ALIASES, id), qty: Math.floor(qty), quality, forged:forged??legacyForged(id,quality) }); };
+  for (const tab of Object.values(d.inv || {})) if (Array.isArray(tab)) for (const sl of tab) if (sl) addPile(sl.id, +sl.qty || 1, sl.quality,sl.forged);
+  for (const sl of d.stash) addPile(sl.id, +sl.qty || 1, sl.quality,sl.forged);
   const previousEquip = { ...d.equip };
+  if(previousEquip.weapon && !d.flags.gearQuality?.weapon && legacyForged(previousEquip.weapon,100))
+    (d.flags.gearQuality ||= {}).weapon={id:previousEquip.weapon,value:100,forged:true};
+  const weaponRecord=d.flags.gearQuality?.weapon;
+  if(weaponRecord && weaponRecord.forged==null) weaponRecord.forged=legacyForged(weaponRecord.id,weaponRecord.value);
   const legacyAccessory = alias(ITEM_ALIASES, previousEquip.accessory);
   if (!previousEquip.necklace && ITEMS[legacyAccessory]?.slot === 'necklace') {
     previousEquip.necklace = previousEquip.accessory;
@@ -14243,19 +14360,19 @@ function repairSave(raw) {
     const it = id && ITEMS[id];
     if (!id) { equip[slot] = null; continue; }
     if (it && it.type === 'equip' && it.slot === slot && itemFitsJob(it, d) && d.level >= it.reqLevel) equip[slot] = id;
-    else { equip[slot] = null; addPile(id, 1, d.flags.gearQuality?.[slot]?.id===id?d.flags.gearQuality[slot].value:100); if (it) notes.push(`${it.name} was taken off (it no longer fits) and put in your bag.`); }
+    else { equip[slot] = null; addPile(id, 1, d.flags.gearQuality?.[slot]?.id===id?d.flags.gearQuality[slot].value:100,equippedForge({...d,equip:previousEquip},slot)); if (it) notes.push(`${it.name} was taken off (it no longer fits) and put in your bag.`); }
   }
   d.equip = equip;
   const inv = {}; for (const t of INV_TABS) inv[t.id] = new Array(INV_SIZE).fill(null);
   const stash = [];
-  for (const { id, qty, quality } of pile) {
+  for (const { id, qty, quality, forged } of pile) {
     const it = ITEMS[id];
     if (!it) { stash.push({ id, qty }); continue; }
     const bag = inv[itemTab(it)];
     let left = qty;
     for (const sl of bag) if (left && sl && sl.id === id && sl.qty < it.maxStack) { const n = Math.min(left, it.maxStack - sl.qty); sl.qty += n; left -= n; }
-    for (let i = 0; left && i < bag.length; i++) if (!bag[i]) { const n = Math.min(left, it.maxStack); bag[i] = { id, qty: n, ...(rollsGearQuality(id)?{quality:gearQuality(quality)}:{}) }; left -= n; }
-    if (left) stash.push({ id, qty: left, quality });
+    for (let i = 0; left && i < bag.length; i++) if (!bag[i]) { const n = Math.min(left, it.maxStack); bag[i] = { id, qty: n, ...(rollsGearQuality(id)?{quality:gearQuality(quality),forged:forged===true}:{}) }; left -= n; }
+    if (left) stash.push({ id, qty: left, quality, forged });
   }
   const lost = stash.filter(s => !ITEMS[s.id]).length, full = stash.length - lost;
   if (lost) notes.push(lost === 1 ? '1 item type no longer exists. It is kept safely in the save in case it returns.' : `${lost} item types no longer exist. They are kept safely in the save in case they return.`);
@@ -14270,7 +14387,7 @@ function repairSave(raw) {
   const quests = {};
   for (const [oldId, q] of Object.entries(d.quests || {})) {
     const id = alias(QUEST_ALIASES, oldId);
-    if (QUESTS[id] && q && typeof q === 'object') quests[id] = { state: q.state === 'done' ? 'done' : 'active', kills: q.kills || {} };
+    if (QUESTS[id] && q && typeof q === 'object') quests[id] = { ...q, state: q.state === 'done' ? 'done' : 'active', kills: q.kills || {} };
   }
   d.quests = quests;
 
@@ -18834,7 +18951,7 @@ useItem = function (p, id) {
     if (p.level >= LEVEL_CAP) { addLog('You are already at the maximum level. Sell Star Fragments for gold instead.', 'warn'); return false; }
     removeItem(p, id, 1); p.potionCd = 0.25;
     spawnSparkles(p.x, p.y - 30, '#fff3a0', 18); GameAudio.play('potion');
-    gainExp(Math.max(1, Math.round(expToNext(p.level) * it.effect.starExp / 100)));
+    gainExp(Math.max(1, Math.round(rewardCurve(p.level) * it.effect.starExp / 100)));
     return true;
   }
   const isTome = it && it.effect && it.effect.tome;
@@ -18845,7 +18962,7 @@ useItem = function (p, id) {
 };
 const _tooltipEffectShortV13 = tooltipEffectShort;
 tooltipEffectShort = function (it) {
-  if (it.effect && it.effect.starExp) return `+${it.effect.starExp}% of a level in EXP`;
+  if (it.effect && it.effect.starExp) return `+${it.effect.starExp/2}% of a level in EXP`;
   return _tooltipEffectShortV13.apply(this, arguments);
 };
 // Tomes tab: show the sets
@@ -18870,7 +18987,7 @@ renderSkillWindow = function () {
 ITEMS.starFragment = {
   id: 'starFragment', name: 'Star Fragment', type: 'consumable', rarity: 'rare', price: 0, sell: 150, maxStack: 100, reqLevel: 0,
   bonus: {}, attack: 0, defence: 0, icon: 'jelly', color: '#ffe066', effect: { starExp: 3 },
-  desc: 'A warm, glowing shard that fell during a Meteor Shower. Use it to gain EXP equal to 3% of your current level.',
+  desc: 'A warm, glowing shard that fell during a Meteor Shower. Use it to gain EXP equal to 1.5% of your current level.',
 };
 MONSTERS.goldenBlob = {
   id: 'goldenBlob', name: 'Golden Blob', sprite: 'blob', level: 10, hp: 500, exp: 100, damage: 10, defence: 0, avoid: 5,
@@ -18888,14 +19005,14 @@ SKILLS.eventBlessing = {
 
 const EVENT_DEFS = {
   golden:   { w: 25, dur: 60, icon: '🌟', name: 'Golden Blob!', sub: 'A Golden Blob is loose. Catch it before it escapes!' },
-  meteor:   { w: 25, dur: 40, icon: '☄️', name: 'Meteor Shower!', sub: 'Star Fragments are falling. Grab them for EXP!' },
-  frenzy:   { w: 20, dur: 60, icon: '🔥', name: 'Monster Frenzy!', sub: 'Double EXP, +50% gold and super-fast respawns!' },
+  meteor:   { w: 25, dur: 40, icon: '☄️', name: 'Meteor Shower!', sub: 'Gather four falling Star Fragments for completion EXP!' },
+  frenzy:   { w: 20, dur: 60, icon: '🔥', name: 'Monster Frenzy!', sub: 'Defeat five monsters. Frenzied monsters respawn faster and give bonus loot and EXP!' },
   stampede: { w: 20, dur: 45, icon: '🦆', name: 'Duck Stampede!', sub: 'A flock of wild ducks is charging through. Catch them all!' },
-  blessing: { w: 10, dur: 6,  icon: '🧚', name: 'Fairy Blessing!', sub: 'A fairy flutters by and blesses you for 2 minutes.' },
+  blessing: { w: 10, dur: 45,  icon: '🧚', name: 'Fairy Blessing!', sub: 'Defeat one monster while the fairy watches.' },
 };
-const EVT = { cur: null, next: rand(150, 260), meteors: [] };
+const EVT = { cur: null, next: rand(25, 50), meteors: [] };
 function eventMap(map) {
-  return map && !map.safe && !/Boss/.test(map.levelRange || '') && (map.spawns || []).some(s => MONSTERS[s.monster] && !MONSTERS[s.monster].rank);
+  return map && !map.safe && !map.dungeon && !/Boss/.test(map.levelRange || '') && (map.spawns || []).some(s => MONSTERS[s.monster] && !MONSTERS[s.monster].rank);
 }
 function mapMobs(map) { return (map.spawns || []).map(s => MONSTERS[s.monster]).filter(m => m && !m.rank && !m.evtOnly); }
 function mapBaseMob(map) {
@@ -18915,7 +19032,7 @@ function startEvent(kind) {
   const p = game.player, map = game.map;
   if (!p || !eventMap(map)) return false;
   const D = EVENT_DEFS[kind], base = mapBaseMob(map), g = groundOf(map);
-  EVT.cur = { kind, t: 0, dur: D.dur, map: game.mapId, joined: false, killed: 0, total: 0 };
+  EVT.cur = { kind, level:base.level, token:++soloEventToken, t: 0, dur: D.dur, map: game.mapId, joined: false, killed: 0, total: 0 };
   showToast(`${D.icon} WORLD EVENT: ${D.name}`, D.sub);
   addLog(`${D.icon} World Event in ${map.name}: ${D.name} ${D.sub}`, 'level');
   GameAudio.play('rare');
@@ -18945,8 +19062,8 @@ function startEvent(kind) {
     EVT.cur.total = 8;
   } else if (kind === 'blessing') {
     applyBuff(p, SKILLS.eventBlessing, 1);
-    joinEvent();
-  }
+    EVT.cur.total=1;
+  } else EVT.cur.total=kind==='meteor'?4:5;
   return true;
 }
 function endEvent(msg) {
@@ -18963,7 +19080,7 @@ function endEvent(msg) {
     } else if (E.kind !== 'blessing') addLog(`${D.icon} ${D.name.replace('!', '')} has ended.`, 'info');
   }
   EVT.cur = null;
-  EVT.next = rand(200, 360);
+  EVT.next = rand(60, 100);
 }
 function joinEvent() {
   if (!EVT.cur || EVT.cur.joined) return;
@@ -18994,7 +19111,7 @@ function updateEvents(dt) {
         game.effects.push({ type: 'impact', x: mt.x, y: mt.floor - 6, t: 0, dur: 0.3, crit: true });
         spawnDust(mt.x, mt.floor); addShake(2);
         const n = Math.random() < 0.3 ? 2 : 1;
-        for (let i = 0; i < n; i++) game.drops.push({ x: mt.x, y: mt.floor - 20, landY: mt.floor, minX: mt.x - 80, maxX: mt.x + 80, t: 0, landed: false, collect: -1, bob: rand(0, 6), id: 'starFragment', qty: 1, vx: rand(-60, 60), vy: -rand(300, 380), evtDrop: true });
+        for (let i = 0; i < n; i++) game.drops.push({ x: mt.x, y: mt.floor - 20, landY: mt.floor, minX: mt.x - 80, maxX: mt.x + 80, t: 0, landed: false, collect: -1, bob: rand(0, 6), id: 'starFragment', qty: 1, vx: rand(-60, 60), vy: -rand(300, 380), evtDrop: E.token });
       }
     }
     EVT.meteors = EVT.meteors.filter(m => !m.dead);
@@ -19013,7 +19130,8 @@ function updateEvents(dt) {
     }
     if (E.kind === 'frenzy') for (const r of game.respawns) r.t = Math.min(r.t, 1);
     const allGone = (E.kind === 'golden' || E.kind === 'stampede') && E.total && !game.monsters.some(m => m.evt && !m.dead);
-    if (E.t >= E.dur || allGone) endEvent();
+    if (E.killed>=E.total && E.total>0) { awardFieldXP(E.level); endEvent(); }
+    else if (E.t >= E.dur || allGone) endEvent();
     return;
   }
   if (!eventMap(game.map) || game.dialogue) return;
@@ -19040,7 +19158,7 @@ killMonster = function (m) {
       showToast('Stampede cleared!', `+${bonus.toLocaleString()} gold`);
     }
   }
-  if (E && E.kind === 'frenzy' && !m.evt) joinEvent();
+  if (E && ['frenzy','blessing'].includes(E.kind) && !m.evt && !m.def.rank) { E.killed++; joinEvent(); }
   return r;
 };
 const _expMultiplierV13 = expMultiplier;
@@ -19058,13 +19176,18 @@ const _tryPickupV13 = tryPickup;
 tryPickup = function (p, d) {
   const before = d.collect;
   _tryPickupV13.apply(this, arguments);
-  if (d.evtDrop && before < 0 && d.collect >= 0) joinEvent();
+  if (EVT.cur?.kind==='meteor' && d.evtDrop===EVT.cur.token && before<0 && d.collect>=0) { EVT.cur.killed++; joinEvent(); }
 };
 function renderEventHud(ctx) {
-  const E = EVT.cur;
-  if (!E || game.state === 'title' || E.kind === 'blessing') return;
-  const D = EVENT_DEFS[E.kind], left = Math.max(0, Math.ceil(E.dur - E.t));
+  const E = NET_CAN ? (NET.joined && sharedHunt?.map===game.mapId ? sharedHunt : null) : EVT.cur;
+  if (!E || game.state === 'title') return;
+  const D = E.shared ? {icon:'*',name:E.name} : EVENT_DEFS[E.kind], left = Math.max(0, Math.ceil(E.dur - E.t));
   let txt = `${D.icon} ${D.name.replace('!', '')} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  if (E.checkpoint!=null) {
+    const dx=Math.round(E.checkpoint-game.player.x);
+    txt+='  '+(Math.abs(dx)<65?'Stand on the ground':(dx<0?'Left ':'Right ')+Math.abs(dx)+' px');
+  }
+  if (E.kind !== 'stampede') txt += '  '+Math.min(E.killed,E.total)+'/'+E.total;
   if (E.kind === 'stampede') txt += ` · ducks ${E.killed}/${E.total}`;
   ctx.font = 'bold 16px "Trebuchet MS", sans-serif';
   const w = ctx.measureText(txt).width + 30, x = VIEW_W / 2 - w / 2, y = 276;
@@ -19949,7 +20072,7 @@ function partyBuffId(job) {
   return SUB_IDS.includes(job) ? CLASSES[job].skills.find(id => SKILLS[id].type === 'buff') : undefined;
 }
 function netProfile(p) {
-  return {level: p.level, job: p.jobId, subJob: p.subJob || '', guardLevel: p.skills.holyGuard || 0,
+  return {fieldTier:fieldWeaponTier(p),level: p.level, job: p.jobId, subJob: p.subJob || '', guardLevel: p.skills.holyGuard || 0,
     partySkillLevel: p.skills[partyBuffId(p.subJob)] || 0, look: p.drawLook || p.look, weapon: p.equip.weapon || ''};
 }
 function netPresence(p) {
@@ -19965,7 +20088,7 @@ function netUpdate(dt) {
   const p = game.player, inGame = p && game.state !== 'title';
   if (inGame && !NET.joined && !NET.joinSent) {
     NET.joinSent = true;
-    netSend({ t: 'join', partyTools: 1, tradeTools: 1, tradeQuality: 1, name: p.name, ...netProfile(p) });
+    netSend({ t: 'join', partyTools: 1, tradeTools: 1, tradeQuality: 2, name: p.name, ...netProfile(p) });
     setTimeout(() => { NET.joinSent = false; }, 3000);
   }
   if (!inGame && NET.joined) { netSend({ t: 'leave' }); NET.joined = false; NET.remotes.clear(); }
@@ -20244,8 +20367,8 @@ if (NET_CAN) netConnect();
     const d=getDerived(p),md=m.def,headY=m.y-md.h-12-(lineIndex||0)*30;
     const miss=clamp((md.avoid-d.accuracy*.5)/(md.avoid+10)+Math.max(0,md.level-p.level)*.03,0,.7);
     if(Math.random()<miss){spawnText(m.x,headY,'MISS','miss');return;}
-    let dmg=rand(d.minAtk,d.maxAtk)*spec.mult;if(md.rank)dmg*=1+(d.bossEnhancement||0)/100;const crit=Math.random()<d.critChance;if(crit)dmg*=d.critMult;dmg=Math.max(1,Math.round(dmg-md.defence*.5));
-    netSend({t:'mobAttack',map:game.mapId,id:m.uid,damage:dmg,kb:spec.kb*(1-md.kbResist),dir:m.x>=fromX?1:-1,crit,debuff:spec.debuff,comboSkill:spec.comboSkill===true});
+    let dmg=rand(d.minAtk,d.maxAtk)*spec.mult;if(md.rank)dmg*=1+(d.bossEnhancement||0)/100;const crit=Math.random()<d.critChance;if(crit)dmg*=d.critMult;dmg=Math.max(1,Math.round((dmg-md.defence*.5)*(1+(d.bonus.finalDamage||0)/100)));
+    netSend({t:'mobAttack',map:game.mapId,id:m.uid,damage:dmg,kb:shotKnockback(spec,md),dir:m.x>=fromX?1:-1,crit,debuff:spec.debuff,comboSkill:spec.comboSkill===true});
   };
   // Personal random events are available offline; shared enemies must not be mutated by local events.
   const originalEvents=updateEvents;updateEvents=function(dt){if(!hosted)return originalEvents(dt);};
@@ -20259,7 +20382,7 @@ if (NET_CAN) netConnect();
     originalNetUpdate(dt);
   };
   const oldLine=netLine;netLine=function(){const r=oldLine();if(hosted&&NET.state==='online'&&!serverCoop)return {...r,cls:'',html:'⚠ Old server detected. Start the updated co-op server.'};if(hosted&&NET.state==='online'&&NET.joined){r.html+=ready&&performance.now()-lastWorld<2000?' · Shared world active':' · Syncing shared world…';}return r;};
-  const note=document.querySelector('#menu-party .party-note');if(note)note.textContent='Bosses and monsters are shared by players on the same map. Boss HP scales by map population. Nearby players and contributors earn personal EXP, quest credit and loot. Random world events are solo-only in this build.';
+  const note=document.querySelector('#menu-party .party-note');if(note)note.textContent='Bosses and monsters are shared by players on the same map. Boss HP scales by map population. Nearby players and contributors earn personal EXP, quest credit and loot. Field hunts share progress across everyone on the map. Contribute to earn completion EXP.';
 })();
 
 </script>
@@ -21502,7 +21625,7 @@ if (NET_CAN) netConnect();
   const roomXPWeights=[3,4,5,6,7,10,65];
   function dungeonXPBudget(d, entryLevel) {
     const rewardLevel=Math.min(entryLevel,d.key==='grove'?75:LEVEL_CAP-1);
-    return Math.round(expToNext(rewardLevel)*.40);
+    return Math.round(rewardCurve(rewardLevel)*.40);
   }
   const eligible=(p,d)=>p&&p.level>=d.level&&(d.level<60||p.quests?.masteryTrial?.state==='done');
   const labels=['Guard Hall','Duck Sanctuary','Warden Chamber'];
@@ -21959,7 +22082,7 @@ tooltipHTML=function(id){
   const canTrade=()=>NET.joined&&NET.tradeTools&&game.state==='playing'&&towns.has(game.mapId)&&!game.transition;
   function persist(){
     if(!currentSlot)return false;
-    try{localStorage.setItem(slotKey(currentSlot),JSON.stringify(buildSaveData()));return true;}catch{return false;}
+    return writeSlot(currentSlot,buildSaveData());
   }
   function tradeable(id){
     return Object.hasOwn(ITEMS,id)&&['equip','consumable','material'].includes(ITEMS[id].type);
@@ -21974,13 +22097,13 @@ tooltipHTML=function(id){
       let remain=offer.qty;
       for(let i=0;i<bag.length&&remain;i++){
         const slot=bag[i];
-        if(slot?.id!==offer.item||(rollsGearQuality(offer.item)&&gearQuality(slot.quality)!==gearQuality(offer.quality)))continue;
+        if(slot?.id!==offer.item||(rollsGearQuality(offer.item)&&(gearQuality(slot.quality)!==gearQuality(offer.quality)||!!slot.forged!==!!offer.forged)))continue;
         const amount=Math.min(remain,outgoing?slot.qty:item.maxStack-slot.qty);
         slot.qty+=outgoing?-amount:amount;remain-=amount;
         if(!slot.qty)bag[i]=null;
       }
       if(!outgoing)for(let i=0;i<bag.length&&remain;i++)if(!bag[i]){
-        const amount=Math.min(remain,item.maxStack);bag[i]={id:offer.item,qty:amount,...(rollsGearQuality(offer.item)?{quality:gearQuality(offer.quality)}:{})};remain-=amount;
+        const amount=Math.min(remain,item.maxStack);bag[i]={id:offer.item,qty:amount,...(rollsGearQuality(offer.item)?{quality:gearQuality(offer.quality),forged:offer.forged===true}:{})};remain-=amount;
       }
       if(remain)return null;
     }
@@ -21990,7 +22113,7 @@ tooltipHTML=function(id){
   function describe(o){
     const parts=[];
     if(o.item&&o.qty)parts.push(`${o.qty} × ${tradeable(o.item)?ITEMS[o.item].name:'Unknown item'}`);
-    if(o.item&&rollsGearQuality(o.item))parts.push('Quality '+gearQuality(o.quality)+'%');
+    if(o.item&&rollsGearQuality(o.item))parts.push('Quality '+gearQuality(o.quality)+'%'+(o.forged?' (forged)':''));
     if(o.gold)parts.push(`${o.gold.toLocaleString()} gold`);
     return escapeHTML(parts.join(' + ')||'Nothing');
   }
@@ -22010,13 +22133,13 @@ tooltipHTML=function(id){
         <button class="mini-btn" data-trade="cancel">${state.incoming?'Decline':'Cancel'}</button>`;
       return;
     }
-    const p=game.player, ids=[...new Set(Object.values(p.inv).flat().filter(s=>s&&tradeable(s.id)).map(s=>s.id+':'+gearQuality(s.quality)))];
+    const p=game.player, ids=[...new Set(Object.values(p.inv).flat().filter(s=>s&&tradeable(s.id)).map(s=>s.id+':'+gearQuality(s.quality)+':'+Number(!!s.forged)))];
     const offer=draft||state.own;
     body.innerHTML=n+`<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
       <div><b>Your offer</b><br>${describe(state.own)}<br>${state.ready?'Confirmed':'Awaiting confirmation'}</div>
       <div><b>${name}'s offer</b><br>${describe(state.other)}<br>${state.otherReady?'Confirmed':'Awaiting confirmation'}</div></div>
       <hr><label>Item <select id="trade-item" style="max-width:230px"><option value="">None</option>
-      ${ids.map(entry=>{const [id,q]=entry.split(':');return `<option value="${entry}" ${id===offer.item&&+q===gearQuality(offer.quality)?'selected':''}>${escapeHTML(ITEMS[id].name)} ${rollsGearQuality(id)?q+'% quality':'('+countItem(p,id)+')'}</option>`;}).join('')}</select></label>
+      ${ids.map(entry=>{const [id,q,f]=entry.split(':');return `<option value="${entry}" ${id===offer.item&&+q===gearQuality(offer.quality)&&+f===Number(!!offer.forged)?'selected':''}>${escapeHTML(ITEMS[id].name)} ${rollsGearQuality(id)?q+'% quality'+(+f?' (forged)':''):'('+countItem(p,id)+')'}</option>`;}).join('')}</select></label>
       <label>Qty <input id="trade-qty" type="number" min="1" max="99" value="${offer.qty||1}" style="width:52px"></label>
       <p><label>Gold <input id="trade-gold" type="number" min="0" max="1000000000" value="${offer.gold}" style="width:100px"></label></p>
       <button class="mini-btn" data-trade="offer">Update offer</button>
@@ -22024,8 +22147,8 @@ tooltipHTML=function(id){
       <button class="mini-btn" data-trade="cancel">Cancel</button>`;
   }
   function form(){
-    const [item,quality]=body.querySelector('#trade-item').value.split(':');
-    return {item,quality:gearQuality(Number(quality)),qty:item?Number(body.querySelector('#trade-qty').value):0,gold:Number(body.querySelector('#trade-gold').value)};
+    const [item,quality,f]=body.querySelector('#trade-item').value.split(':');
+    return {item,forged:f==="1",quality:gearQuality(Number(quality)),qty:item?Number(body.querySelector('#trade-qty').value):0,gold:Number(body.querySelector('#trade-gold').value)};
   }
   body.addEventListener('input',e=>{
     if(!e.target.matches('#trade-item,#trade-qty,#trade-gold'))return;
@@ -22051,7 +22174,7 @@ tooltipHTML=function(id){
   win.querySelector('.win-close').addEventListener('click',()=>{if(state&&!pending())netSend({t:'tradeCancel'});});
   const oldHandle=netHandle;
   netHandle=function(m){
-    if(m.t==='hi')NET.tradeTools=m.tradeTools===1&&m.tradeQuality===1;
+    if(m.t==='hi')NET.tradeTools=m.tradeTools===1&&m.tradeQuality===2;
     if(m.t==='tradeState'&&NET.tradeTools){
       if(!state){draft=null;notice='';}
       state=m;draw();toggleWindow('win-trade',true);return;
@@ -22217,28 +22340,19 @@ function updateSplitRoute(s,players,dt){
  const meadow=MAPS.duckMeadow={...data.duckMeadow,theme:town.theme,music:'meadow',seed:352,npcs:[],decor:[],autoDecor:{},
     returnMap:'gwenTown',levelRange:'Co-op rescue',portals:[{id:'back',x:55,y:980,to:'gwenTown',toPortal:'toWillowbrook',label:'Gwen Town'}]};
  const cottage=MAPS.partyCottage={...data.partyCottage,width:2560,platforms:[{x:0,y:940,w:2560,solid:true},{x:200,y:745,w:2220}],ladders:[{x:1200,top:745,bottom:940}],theme:town.theme,music:'cottage',seed:352,npcs:[],decor:[],autoDecor:{},
-    returnMap:'gwenTown',levelRange:'Party cottage',portals:[{id:'back',x:55,y:940,to:'gwenTown',toPortal:'toPartyCottage',label:'Gwen Town'}]};
+    returnMap:'gwenTown',levelRange:'Town restoration',portals:[{id:'back',x:55,y:940,to:'gwenTown',toPortal:'toPartyCottage',label:'Gwen Town'}]};
   town.portals.push(
     {id:'toWillowbrook',x:470,y:980,to:'duckMeadow',label:'Willowbrook Rescue'},
-    {id:'toPartyCottage',x:1150,y:980,to:'partyCottage',label:'Party Trophy Cottage'});
-  town.decor.push({type:'house',x:1150,w:230,h:145,roof:'#7862a2',wall:'#fff0dc',sign:'Party Trophy Cottage',awning:'#bfa3d5'});
-  const trophyNames=['Willowbrook Flock','Saltglass Warden','Amberroot Warden','Cloudbreak Duo','Amberroot Duo','Crown Keeper'];
-  const mask=p=>{
-    const kills=rec(p).kills;
-    return Number(!!p.flags.duckRescueDone)+2*Number(!!kills.cloudbreakWarden)+4*Number(!!kills.amberrootWarden)+
-      8*Number(!!p.flags['wardenDuo:sky'])+16*Number(!!p.flags['wardenDuo:grove'])+32*Number(!!kills.crownKeeper);
-  };
-  let rescue=null, plaques=[];
-  const presence=netPresence;
-  netPresence=function(p){return {...presence.apply(this,arguments),trophies:mask(p)};};
+    {id:'toPartyCottage',x:1150,y:980,to:'partyCottage',label:'Community Centre'});
+  town.decor.push({type:'house',x:1150,w:230,h:145,roof:'#7862a2',wall:'#fff0dc',sign:'Community Centre',awning:'#bfa3d5'});
+  let rescue=null;
   const oldHandle=netHandle;
   netHandle=function(m){
     if(m.t==='duckRescueState'){if(game.mapId===meadow.id)rescue=m;return;}
-    if(m.t==='cottagePlaques'){if(game.mapId===cottage.id)plaques=m.plaques;return;}
     if(m.t==='duckRescueReward'){
       const p=game.player;
       if(p&&game.mapId===meadow.id&&!p.flags.duckRescueDone){
-    p.flags.duckRescueDone=true;gainExp(Math.min(325,Math.round(expToNext(p.level)*.18)));p.gold+=1200;
+    p.flags.duckRescueDone=true;gainExp(Math.min(325,Math.round(rewardCurve(p.level)*.18)));p.gold+=1200;
     addLog('Flock rescued! Your duck companion will follow you. Earned 325 EXP and 1,200 gold.','level');
         saveGame(true);
       }
@@ -22247,7 +22361,7 @@ function updateSplitRoute(s,players,dt){
     return oldHandle.apply(this,arguments);
   };
   const oldLoad=loadMap;
-  loadMap=function(){rescue=null;plaques=[];return oldLoad.apply(this,arguments);};
+  loadMap=function(){rescue=null;return oldLoad.apply(this,arguments);};
   const duckSettingKey = 'gwenstory_show_duck_companion';
   const showDuckCompanion = document.getElementById('show-duck-companion');
   try { showDuckCompanion.checked = localStorage.getItem(duckSettingKey) !== 'false'; } catch {}
@@ -22342,23 +22456,9 @@ function updateSplitRoute(s,players,dt){
       }
       for(let i=0;i<3;i++)drawDuck(ctx,x(flock-i*22),y+2*Math.sin(game.time*7+i),i!==0);
     }
-    if(game.mapId===cottage.id){
-      const records=plaques.length?plaques:[{name:game.player.name,t:mask(game.player)}];
-      const width=records.length>3?180:230;
-      for(const [i,p] of records.entries()){
-        const x=VIEW_W/2+(i-(records.length-1)/2)*(width+12),y=48;
-        ctx.fillStyle='#332741';ctx.fillRect(x-width/2,y,width,146);
-        ctx.strokeStyle='#edc38e';ctx.lineWidth=2;ctx.strokeRect(x-width/2,y,width,146);
-        drawNameTag(ctx,x,y+9,p.name,'#514267','#fff3bc');
-        let j=0;
-        for(const [bit,label] of trophyNames.entries())if(p.t&(1<<bit)){
-          drawNameTag(ctx,x,y+31+j*17,label,'#332741','#ffe69b');j++;
-        }
-        if(!j)drawNameTag(ctx,x,y+45,'No trophies yet','#332741','#dfccdf');
-      }
-    }
+
   };
-})({"duckMeadow":{"id":"duckMeadow","name":"Willowbrook Crossing","region":"Gwen Town","safe":true,"width":2500,"height":1140,"spawn":{"x":130,"y":980},"platforms":[{"x":0,"y":980,"w":2500,"solid":true}],"ladders":[],"spawns":[]},"partyCottage":{"id":"partyCottage","name":"Party Trophy Cottage","region":"Gwen Town","safe":true,"width":1280,"height":1090,"spawn":{"x":140,"y":940},"platforms":[{"x":0,"y":940,"w":1280,"solid":true}],"ladders":[],"spawns":[]}});
+})({"duckMeadow":{"id":"duckMeadow","name":"Willowbrook Crossing","region":"Gwen Town","safe":true,"width":2500,"height":1140,"spawn":{"x":130,"y":980},"platforms":[{"x":0,"y":980,"w":2500,"solid":true}],"ladders":[],"spawns":[]},"partyCottage":{"id":"partyCottage","name":"Community Centre","region":"Gwen Town","safe":true,"width":1280,"height":1090,"spawn":{"x":140,"y":940},"platforms":[{"x":0,"y":940,"w":1280,"solid":true}],"ladders":[],"spawns":[]}});
 Object.assign(MAPS.skyDungeon2,{platforms:[...MAPS.skyDungeon2.platforms,...splitPlatforms],ladders:splitLadders});
 </script>
 <script>
@@ -22465,7 +22565,7 @@ Object.assign(MAPS.skyDungeon2,{platforms:[...MAPS.skyDungeon2.platforms,...spli
     p.flags.toylandEnhancements=updated;
     try{
       if(!currentSlot)throw Error('No active save');
-      localStorage.setItem(slotKey(currentSlot),JSON.stringify(buildSaveData()));
+      if(!writeSlot(currentSlot,buildSaveData()))throw Error('Save unavailable');
     }catch{
       p.gold=before.gold;p.inv=before.inv;
       if(before.ledger)p.flags.toylandEnhancements=before.ledger;else delete p.flags.toylandEnhancements;
@@ -22770,9 +22870,9 @@ Object.assign(MAPS.skyDungeon2,{platforms:[...MAPS.skyDungeon2.platforms,...spli
   let decoration=[],editSlot=0,selected='rug',questRemote=false;
   const root=document.querySelector('#game-root');
   root.insertAdjacentHTML('beforeend',`
-    <button id="cottage-decorate" type="button" class="mini-btn hidden" style="position:absolute;left:12px;top:213px">Decorate cottage</button>
+    <button id="cottage-decorate" type="button" class="mini-btn hidden" style="position:absolute;left:12px;top:213px">Arrange furniture</button>
     <section id="win-cottage-decor" class="window hidden" style="width:355px;left:900px;top:235px">
-      <div class="win-header"><span>Cottage Furniture</span><button class="win-close" data-close="win-cottage-decor" aria-label="Close">&times;</button></div>
+      <div class="win-header"><span>Community Furniture</span><button class="win-close" data-close="win-cottage-decor" aria-label="Close">&times;</button></div>
       <div id="cottage-decor-controls" style="padding:14px"></div>
     </section>`);
   const launch=document.querySelector('#cottage-decorate'),panel=document.querySelector('#win-cottage-decor'),body=document.querySelector('#cottage-decor-controls');
@@ -23032,7 +23132,7 @@ buildSaveData=function(){
   const map=MAPS.windlassWalk={...data,name:'Windlass Walk',region:'Gwen Town',
     theme:MAPS.gwenTown.theme,safe:true,seed:8129,music:MAPS.gwenTown.music,
     returnMap:'partyCottage',levelRange:'Two-player traversal',npcs:[],decor:[],autoDecor:{},
-    spawn:{x:140,y:980},portals:[{id:'back',x:55,y:980,to:'partyCottage',toPortal:'toWindlass',label:'Party Trophy Cottage'}]};
+    spawn:{x:140,y:980},portals:[{id:'back',x:55,y:980,to:'partyCottage',toPortal:'toWindlass',label:'Community Centre'}]};
   MAPS.partyCottage.portals.push({id:'toWindlass',x:2510,y:940,to:'windlassWalk',label:'Windlass Walk'});
   const lift=map.platforms[2];
   let targetY=976,state=null;
@@ -23047,7 +23147,7 @@ buildSaveData=function(){
     if(m.t==='windlassTreasure'){
       const p=game.player;
       if(p&&game.mapId==='windlassWalk'&&!p.flags.windlassTreasure){
-        p.flags.windlassTreasure=true;p.gold+=6500;gainExp(Math.min(900,Math.round(expToNext(p.level)*.18)));
+        p.flags.windlassTreasure=true;p.gold+=6500;gainExp(Math.min(900,Math.round(rewardCurve(p.level)*.18)));
         addLog('Windlass treasure: 6,500 gold and 900 EXP.','level');saveGame(true);
       }
       return;
@@ -23187,7 +23287,7 @@ function castMapUltimate(p, sk) {
   if (NET_CAN && NET.joined) {
     const stats = getDerived(p);
     netSend({ t: 'mapUltimate', job: sk.job, map: game.mapId, power: rand(stats.minAtk, stats.maxAtk),
-      bossBonus: stats.bossEnhancement || 0, crit: Math.random() < stats.critChance ? stats.critMult : 1 });
+      bossBonus: stats.bossEnhancement || 0, finalDamage:stats.bonus.finalDamage || 0, crit: Math.random() < stats.critChance ? stats.critMult : 1 });
     return;
   }
   if (NET_CAN) return;
@@ -23333,7 +23433,7 @@ function renderMapUltimate(ctx, effect, progress) {
     if (quality >= entry.quality) quality++;
     const oldQuality = entry.item?.quality;
     p.gold -= fee;
-    if (equipped) p.flags.gearQuality = { ...gear, weapon: { id: entry.id, value: quality } };
+    if (equipped) p.flags.gearQuality = { ...gear, weapon: { ...gear?.weapon, id: entry.id, value: quality } };
     else entry.item.quality = quality;
     if (!saveGame(true)) {
       p.gold += fee;
@@ -23637,6 +23737,10 @@ function tickPoison(m) {
 }
 
 (function () {
+  CLASSES.warrior.traits[1]='Taunt draws enemies and grants 20 extra points of damage reduction for 5s';
+  CLASSES.rogue.traits[0]='Melee strikes deal +15% to their primary target and +30% from behind';
+  CLASSES.mage.traits[1]='Spell bolts splash or pierce groups; area spells cover more ground';
+  CLASSES.ranger.traits[0]='Longest shot range and stronger knockback against regular monsters';
   const roles = {
     warrior:{attack:1,hpPct:27,def:22,dmgReduce:12},
     rogue:{attack:1.38,hpPct:-12,def:-10,dmgReduce:0},
@@ -23660,7 +23764,12 @@ function tickPoison(m) {
   };
   const basicJobs={basicShot:'ranger',basicQuarrel:'ranger',basicBullet:'ranger',basicSpark:'mage',basicZap:'mage',basicEmber:'mage'};
   for (const [id,sk] of Object.entries(SKILLS)) {
-    const job=CLASSES[sk.job]?.parent || sk.job || basicJobs[id];
+    const job=basicJobs[id] || CLASSES[sk.job]?.parent || sk.job;
+    if (job==='mage' && sk.type==='around' && sk.range) {
+      sk.range={x:Math.round(sk.range.x*1.25),y:Math.round(sk.range.y*1.2)};
+      const originalTargets=sk.targets;
+      sk.targets=lv=>(evalLv(originalTargets,lv)||1)+2;
+    }
     if (!sk.projectile) continue;
     if (job==='rogue') {
       sk.type='melee'; sk.anim='swing';
@@ -23669,9 +23778,16 @@ function tickPoison(m) {
       sk.desc='Strike enemies in melee range.';
       delete sk.projectile;
     } else if (job==='ranger') {
-      sk.projectile={...sk.projectile,range:Math.min(1500,Math.round(sk.projectile.range*1.35))};
+      sk.projectile={...sk.projectile,range:Math.min(1500,Math.max(650,Math.round(sk.projectile.range*1.55)))};
     } else if (job==='mage') {
-      sk.projectile={...sk.projectile,range:Math.min(sk.thirdJob?880:720,sk.projectile.range)};
+      const pr=sk.projectile, originalTargets=sk.targets;
+      sk.projectile={...pr,range:Math.min(sk.thirdJob?880:720,pr.range)};
+      if (pr.radius || (pr.pierce||1)===1) {
+        sk.projectile.radius=pr.radius?Math.round(pr.radius*1.25):85;
+        sk.targets=lv=>Math.max(3,(evalLv(originalTargets,lv)||1)+2);
+      } else {
+        sk.projectile.pierce=pr.pierce+2;
+      }
     } else if (job==='warrior') {
       sk.type='melee'; sk.anim='swing';
       sk.range={x:sk.thirdJob?245:170,y:100};
@@ -23711,15 +23827,15 @@ function tickPoison(m) {
     CLASSES.ranger.skills.push(id);
   }
   SKILLS.warriorTaunt={id:'warriorTaunt',job:'warrior',name:'Taunt',type:'buff',maxLevel:1,levelReq:10,
-    mp:8,cooldown:10,duration:.42,buffTime:5,effect:()=>({}),anim:'cast',
-    icon:{glyph:'shield',c1:'#fff3cc',c2:'#b76d29'},desc:'Draw nearby monsters to you for five seconds.'};
+    mp:8,cooldown:10,duration:.42,buffTime:5,effect:()=>({dmgReduce:20}),anim:'cast',
+    icon:{glyph:'shield',c1:'#fff3cc',c2:'#b76d29'},desc:'Draw nearby monsters to you and gain 20 percentage points of damage reduction for 5 seconds.'};
   CLASSES.warrior.skills.push('warriorTaunt');
   const priorBuff=applyBuff;
   applyBuff=function(p,sk,lv) {
     if (sk.id==='warriorTaunt') {
       if (NET_CAN) netSend({t:'warriorTaunt'});
       else for (const m of game.monsters) {
-        if (!m.dead && Math.abs(m.x-p.x)<=490 && Math.abs(m.y-p.y)<=220) m.tauntUntil=game.time+5;
+        if (!m.dead && Math.abs(m.x-p.x)<=490 && Math.abs(m.y-p.y)<=220) { m.tauntUntil=game.time+5; m.facing=Math.sign(p.x-m.x)||m.facing; }
       }
     }
     return priorBuff.call(this,p,sk,lv);
@@ -24024,6 +24140,7 @@ function regionalRecipeAvailable(recipe,npc,map) {
       const book=game.player.flags.harbourAngling ||= {};
       const best=book[f.fish.name] || 0;
       book[f.fish.name]=Math.max(best,f.length);
+      window.marketFishLanded?.();
       run.haul.push(f.fish.name+' ('+f.length+' cm)');
       const id=f.fish.material,qty=id==='batWing'?2:1;
       run.materials.set(id,(run.materials.get(id)||0)+qty);
@@ -24199,6 +24316,692 @@ for (const item of Object.values(ITEMS)) {
   const value=item.reqLevel>=95?18:item.reqLevel>=80?15:13;
   item.bonus={...item.bonus,[stat]:Math.max(value,item.bonus?.[stat]||0)};
 }
+</script>
+<script>
+/* Account slots use the game's ordinary save format. Each tab submits one
+   revision at a time and keeps an exportable copy until the server confirms. */
+(() => {
+  if (!/^https?:$/.test(location.protocol)) return;
+  const el=id=>document.getElementById(id);
+  const panel=el('account-panel'), form=el('account-form'), note=el('account-note');
+  const title=el('account-open'), banner=el('account-sync');
+  const key='gwenstory.account.session';
+  const buttonIds=['btn-start','btn-continue','btn-title-saves'];
+  let session, loaded=false, busy=null, blocked=false, leaving=false, mode='login';
+  let slots=new Map(), pending=new Map();
+  const unique=()=> {
+    const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+    const s=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+    return [s.slice(0,8),s.slice(8,12),s.slice(12,16),s.slice(16,20),s.slice(20)].join('-');
+  };
+  const reload=performance.getEntriesByType('navigation')[0]?.type==='reload';
+  let writer;
+  try{
+    writer=(reload && sessionStorage.getItem(key+'.writer')) || unique();
+    sessionStorage.setItem(key+'.writer',writer);
+    session=JSON.parse(sessionStorage.getItem(key)||'null');
+  }catch{writer=unique();}
+  const prefix=()=> 'gwenstory.pending.'+session.id+'.';
+  const journal=()=>prefix()+writer;
+  function status(message,alert=false){
+    title.textContent=session?'Account · '+session.username:'Log in / Create account';
+    el('account-mode').textContent=session?'Account: '+session.username:'Browser saves';
+    banner.textContent=message;
+    banner.hidden=!message;
+    banner.classList.toggle('account-alert',alert);
+    el('account-menu-status').textContent=message || (session?'Account saves ready':'Saving on this browser');
+  }
+  function gate(on){buttonIds.forEach(id=>el(id).disabled=on);}
+  function persist(){
+    if(pending.size)localStorage.setItem(journal(),JSON.stringify([...pending]));
+    else localStorage.removeItem(journal());
+  }
+  async function api(path,body,token=session?.token){
+    const response=await fetch('/api/account/'+path,{method:body===undefined?'GET':'POST',
+      headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
+      body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(15000)});
+    const data=await response.json();
+    if(!response.ok)throw Object.assign(Error(data.error||'Account service unavailable.'),{status:response.status});
+    return data;
+  }
+  function showFailure(e){
+    const msg=e.message||'Could not reach the account server.';
+    status(msg,true);note.textContent=msg;
+  }
+  async function drain(){
+    if(!session||!loaded||blocked)return false;
+    if(busy)return busy;
+    busy=(async()=>{
+      try{
+        while(pending.size){
+          const [slot,op]=pending.entries().next().value;
+          status('Saving to account…');
+          const result=await api('save',{slot,schema:SAVE_VERSION,revision:op.revision,mutation:op.mutation,payload:op.payload});
+          slots.get(slot).revision=result.revision;
+          if(Object.hasOwn(op,'next'))pending.set(slot,{revision:result.revision,mutation:unique(),payload:op.next});
+          else pending.delete(slot);
+          persist();
+        }
+        status('Saved to '+session.username);return true;
+      }catch(e){blocked=e.status===409||e.status===401;showFailure(e);return false;}
+    })();
+    try{return await busy;}finally{busy=null;}
+  }
+  function queue(n,data){
+    if(!loaded || leaving)return false;
+    const original=pending.get(n);
+    const op=original?{...original,next:data}:{revision:slots.get(n)?.revision||0,mutation:unique(),payload:data};
+    // Keep the in-flight object live so its acknowledgement can promote the newest snapshot.
+    const previous=original && {...original};
+    if(original)Object.assign(original,op);else pending.set(n,op);
+    try{persist();}catch{if(original){delete original.next;Object.assign(original,previous);}else pending.delete(n);status('Could not store the pending save on this browser. Export a copy.',true);return false;}
+    slots.set(n,{revision:op.revision,payload:data});
+    if(!blocked)void drain();
+    return true;
+  }
+  function backupLinks(){
+    const box=el('account-backups');box.replaceChildren();
+    if(!session)return;
+    for(let i=0;i<localStorage.length;i++){
+      const k=localStorage.key(i);if(!k.startsWith(prefix()))continue;
+      let entries;try{entries=JSON.parse(localStorage.getItem(k));}catch{continue;}
+      for(const [slot,op] of entries){
+        const data=Object.hasOwn(op,'next')?op.next:op.payload;
+        if(!data)continue;
+        const b=document.createElement('button');b.type='button';b.className='mini-btn';
+        b.textContent='Export pending copy · '+data.name+' · Slot '+slot;
+        b.onclick=()=>downloadFile(safeFileName(data.name)+'_pending.txt',saveTextFile(data),'text/plain');
+        box.append(b);
+      }
+    }
+  }
+  function open(){
+    panel.showModal();note.textContent='';setMode('login');backupLinks();
+    el('account-signout').hidden=!session || game.state!=='title';
+    el('account-reload').hidden=!session;
+    form.hidden=!!session&&loaded&&!blocked;
+    if(!form.hidden)el('account-user').focus();
+  }
+  function setMode(value){
+    mode=value;
+    const label={login:'Log in',register:'Create account',recover:'Reset password'}[mode];
+    el('account-submit').textContent=label;
+    el('account-room-label').hidden=mode!=='register';
+    el('account-code-label').hidden=mode!=='recover';
+    el('account-pass').autocomplete=mode==='login'?'current-password':'new-password';
+    el('account-pass-label').firstChild.textContent=mode==='recover'?'New password ':'Password ';
+    for(const b of panel.querySelectorAll('[data-account-mode]'))b.setAttribute('aria-pressed',String(b.dataset.accountMode===mode));
+  }
+  async function hydrate(){
+    const result=await api('slots');
+    if(result.slots.some(s=>s.payload?.version>SAVE_VERSION))throw Error('A character uses a newer save format. Update Gwenstory to continue.');
+    slots=new Map(result.slots.map(s=>[s.slot,s]));
+    pending=new Map(JSON.parse(localStorage.getItem(journal())||'[]'));
+    for(const [n,op] of pending){
+      const row=slots.get(n);
+      slots.set(n,{revision:row?.revision||0,payload:Object.hasOwn(op,'next')?op.next:op.payload});
+    }
+    loaded=true;gate(false);refreshTitle();status('Account saves ready');
+    if(pending.size)await drain();
+  }
+  async function authenticate(ev){
+    ev.preventDefault();const button=el('account-submit');if(button.disabled)return;
+    button.disabled=true;note.textContent='Connecting…';
+    try{
+      const username=el('account-user').value.trim().toLowerCase();
+      if(session && session.username!==username)throw Error('Log out at the title screen before switching accounts.');
+      const result=await api(mode,{username,password:el('account-pass').value,room:el('account-room').value,recovery:el('account-code').value},null);
+      session={id:result.id,username:result.username,token:result.token};sessionStorage.setItem(key,JSON.stringify(session));
+      if(!loaded)blocked=false;
+      if(result.recovery){el('account-recovery').hidden=false;el('account-recovery-code').textContent=result.recovery;}
+      el('account-pass').value='';el('account-code').value='';el('account-room').value='';
+      if(!loaded){gate(true);await hydrate();}else{blocked=false;await drain();}
+      note.textContent=blocked?'Cloud slot changed. Export your pending copy and reload.':'Logged in as '+session.username+'.';
+      backupLinks();form.hidden=true;el('account-signout').hidden=game.state!=='title';el('account-reload').hidden=false;
+      if(!result.recovery&&!blocked)panel.close();
+    }catch(e){showFailure(e);}finally{button.disabled=false;}
+  }
+  function detach(){
+    leaving=true;sessionStorage.removeItem(key);location.reload();
+  }
+  title.onclick=open;banner.onclick=open;el('account-menu-button').onclick=open;
+  panel.querySelectorAll('[data-account-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.accountMode));
+  form.onsubmit=authenticate;
+  el('account-close').onclick=()=>{el('account-recovery-code').textContent='';el('account-recovery').hidden=true;panel.close();};
+  el('account-signout').onclick=async()=>{
+    if(busy)await busy;
+    if(pending.size&&!confirm('Sign out with pending saves? Copies will be available in Account after your next login.'))return;
+    try{await api('logout',{});}catch(e){if(e.status!==401){showFailure(e);return;}}
+    detach();
+  };
+  el('account-reload').onclick=async()=>{
+    if(busy)await busy;
+    if(!loaded){try{await hydrate();panel.close();}catch(e){showFailure(e);}return;}
+    if(!confirm('Load the latest account slots and return to the title? Export any pending progress you want to keep first.'))return;
+    sessionStorage.removeItem(key+'.writer');leaving=true;location.reload();
+  };
+  panel.addEventListener('keydown',e=>e.stopPropagation());
+  window.gwenAccount={get active(){return !!session;},get leaving(){return leaving;},
+    read:n=>slots.get(n)?.payload||null,write:queue,flush:drain,
+    async exit(){if(await drain()){leaving=true;location.reload();}else open();}};
+  title.hidden=false;el('account-menu-button').hidden=false;
+  if(session){
+    gate(true);status('Loading account saves…');
+    hydrate().catch(e=>{blocked=true;showFailure(e);});
+  }else status('');
+  window.addEventListener('online',()=>{if(pending.size&&!blocked)void drain();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&session&&loaded&&!leaving&&game.state==='playing')saveGame(true);});
+})();
+</script>
+<script>
+// Friendship progress belongs to the character, including imported and cloud saves.
+const FRIENDSHIP_FAVORS = {
+  pip:{item:'elixir',price:480,favors:[
+    {title:'A Fresh Brew',item:'mushroomCap',count:5,gold:90,text:'I’m brewing a recovery tonic. Could you bring me some fresh mushroom caps?'},
+    {title:'The Herb Patch',monster:'leafBug',count:6,gold:100,text:'Leaf Bugs have been chewing through my herbs. Can you clear a few out?'}]},
+  sunny:{item:'moonsilverBar',price:850,favors:[
+    {title:'Sails and Repairs',item:'batWing',count:5,gold:350,text:'Wing leather is light enough for the little sail models on my stall. Can you find some in Moonlight Forest?'},
+    {title:'The Mushroom Shipment',item:'glowingSpore',count:3,gold:420,text:'A ship is leaving tonight. I still need glowing spores to finish its order.'}]},
+  freya:{item:'frostforgedIngot',price:2200,favors:[
+    {title:'Warm Blankets',item:'frostPelt',count:5,gold:850,text:'The night watch could use another stack of blankets. Bring me frost pelts for the lining.'},
+    {title:'Clear the Supply Trail',monster:'frostBoar',count:8,gold:1000,text:'Frost Boars have blocked the supply trail. Clear a path for the next sled.'}]},
+  aria:{item:'starsteelIngot',price:5800,favors:[
+    {title:'Cloud Spinning',item:'cloudFluff',count:6,gold:2400,text:'I’m spinning a batch of cloudcloth. Bring me a handful of cloud fluff.'},
+    {title:'Pixies in the Loom',monster:'starPixie',count:10,gold:3000,text:'Star Pixies keep tangling my thread. Could you thin the flock outside town?'}]},
+};
+Object.assign(FRIENDSHIP_FAVORS,{
+  yuanen:{item:'moonsilverBar',price:850,favors:[
+    {title:'Forge Flux',item:'rockFragment',count:5,gold:170,text:'I need stone fragments to prepare a fresh batch of forge flux.'},
+    {title:'The Iron Road',monster:'rockGolem',count:6,gold:250,text:'Rock Golems are scattering the smithy’s supply wagons. Clear the trail.'}]},
+  andy:{item:'frostPelt',price:300,favors:[
+    {title:'Leather Linings',item:'boarTusk',count:4,gold:175,text:'I use old tusks to burnish leather. Bring me four for the next set of linings.'},
+    {title:'A Safer Trail',monster:'wildBoar',count:7,gold:200,text:'A few Wild Boars keep charging the armour deliveries. Help me clear the route.'}]},
+  dolly:{item:'starsteelIngot',price:5800,favors:[
+    {title:'Wind-up Repairs',item:'toyGear',count:8,gold:3300,text:'The toy workshop is short of gears. I can put recovered ones to good use.'},
+    {title:'Clockwork Cleanup',monster:'tickTock',count:10,gold:3800,text:'Some Tick-Tocks have wound themselves a little too tight. Can you shut them down?'}]},
+  sylva:{item:'crownAmber',price:18000,wares:['ultraHp','ultraMp'],favors:[
+    {title:'Lantern Oil',item:'lanternResin',count:8,gold:5000,text:'We need more resin to keep the lanterns burning along the canopy.'},
+    {title:'A Clear Canopy',monster:'crownMoth',count:10,gold:6500,text:'Crown Moths are gathering above the walkways. Keep the paths clear for travellers.'}]},
+  marin:{item:'astralAlloy',price:16000,wares:['ultraHp','ultraMp'],favors:[
+    {title:'Saltglass Survey',monster:'saltglassCrab',count:10,gold:8000,text:'Crabs have overrun my tide markers. Clear the shore so I can chart it again.'},
+    {title:'Reef Watch',monster:'reefHarpy',count:10,gold:9500,text:'Reef Harpies are nesting beside the beacon. Make it safe for my survey crew.'}]},
+});
+const FAVOR_WAIT = 8*60; // Active play seconds after each turn-in.
+function friendship(p,id) { return p.flags.friendship?.[id]; }
+function friendshipDiscount(p,id) {
+  const count=friendship(p,id)?.completed || 0;
+  return count>=6 ? 15 : count>=3 ? 10 : 0;
+}
+function friendshipStock(p,id) {
+  const bond=friendship(p,id);
+  return Math.max(0,(bond?.completed || 0)-5-(bond?.purchases || 0));
+}
+function shopOffer(p,npc,id) {
+  const bond=FRIENDSHIP_FAVORS[npc.id];
+  const regular=npc.def.shop.items.includes(id);
+  if(!regular && bond?.item!==id) return null;
+  const stock=regular ? Infinity : friendshipStock(p,npc.id);
+  const discount=friendshipDiscount(p,npc.id);
+  const price=regular ? ITEMS[id].price : bond.price;
+  return {price:Math.ceil(price*(100-discount)/100),stock};
+}
+function renderShopFriendship(p,npc) {
+  const config=FRIENDSHIP_FAVORS[npc.id];
+  const panel=document.getElementById('shop-friendship');
+  panel.classList.toggle('hidden',!config);
+  if(!config)return;
+  const bond=friendship(p,npc.id);
+  const hearts=Math.min(10,bond?.completed || 0);
+  document.getElementById('shop-hearts').innerHTML='<span class="earned">'+ '&#9829;'.repeat(hearts)+'</span>'+'&#9825;'.repeat(10-hearts);
+  document.getElementById('shop-heart-count').textContent=hearts+'/10 hearts';
+  const name=ITEMS[config.band].name;
+  document.getElementById('shop-friendship-reward').textContent=(bond?.bandClaimed ? name+' claimed' :
+    hearts===10 ? name+' ready to claim' : 'At 10 hearts: '+name) + ' · +10% final damage, 10% less damage taken';
+  const button=document.getElementById('shop-band-claim');
+  button.classList.toggle('hidden',hearts<10 || !!bond?.bandClaimed);
+  button.textContent='Claim '+name;
+}
+document.getElementById('shop-band-claim').addEventListener('click',()=>{
+  const p=game.player,id=UI.shop?.npc.id,config=FRIENDSHIP_FAVORS[id],bond=p && friendship(p,id);
+  if(!config||!bond||bond.completed<10||bond.bandClaimed)return;
+  if(spaceFor(p,config.band)<1){addLog('Free an equipment bag slot to claim your band.','warn');return;}
+  if(addItem(p,config.band,1)!==1)return;
+  bond.bandClaimed=true;
+  saveGame(true);
+  renderShop();
+});
+function favorObjective(p,f,bond) {
+  return f.item
+    ? `Bring ${f.count} × ${ITEMS[f.item].name} (${Math.min(f.count,countItem(p,f.item))}/${f.count})`
+    : `Defeat ${f.count} × ${MONSTERS[f.monster].name} (${bond.progress}/${f.count})`;
+}
+function activeFavorCards(p) {
+  return Object.keys(FRIENDSHIP_FAVORS).filter(id=>friendship(p,id)?.active).map(id=>{
+    const {bond,favor,ready}=favorState(p,id);
+    return `<div class="q-card"><strong>Favor · ${favor.title}</strong><div>${ready?'Return to '+NPCS[id].name:favorObjective(p,favor,bond)+' for '+NPCS[id].name}</div></div>`;
+  }).join('');
+}
+function favorState(p,npcId) {
+  const bond=friendship(p,npcId) || {completed:0,progress:0};
+  const config=FRIENDSHIP_FAVORS[npcId];
+  const favor=config.favors[bond.completed % config.favors.length];
+  const wait=Math.max(0,Math.ceil((bond.nextAt || 0)-(p.playTime || 0)));
+  const ready=bond.active && (favor.item ? countItem(p,favor.item) : bond.progress)>=favor.count;
+  return {bond,config,favor,wait,ready};
+}
+for(const [id,config] of Object.entries(FRIENDSHIP_FAVORS)){
+  const npc=NPCS[id];
+  if(!npc.shop && config.wares)npc.shop={title:npc.name+"'s Supplies",greeting:'Supplies for the road.',items:config.wares};
+  config.band='friendshipBand_'+id;
+  ITEMS[config.band]={id:config.band,name:npc.name+' Friendship Band',type:'equip',slot:'band',rarity:'epic',
+    maxStack:1,price:0,sell:0,reqLevel:1,attack:0,defence:0,icon:'ring',color:npc.roleColor,
+    bonus:{finalDamage:10,damageReduction:10},desc:'A gift earned by completing ten favors for '+npc.name+'.'};
+  npc.dialogue.start.options.unshift({label:'Friendship &amp; favors',next:'friendship'});
+  npc.dialogue.friendship={
+    text:p=>{
+      const {bond,favor,wait}=favorState(p,id);
+      const tier=bond.completed>=6?'Trusted':bond.completed>=3?'Friendly':'Acquaintance';
+      if(wait)return `${tier} · ${bond.completed} favors. Thanks for the help. Check back in ${Math.ceil(wait/60)} min of play.`;
+      return `${tier} · ${bond.completed} favors. ${bond.active?favorObjective(p,favor,bond)+'.':favor.text}`;
+    },
+    note:'3 hearts: 10% off. 6: 15% off and reserved stock. 10: claim '+ITEMS[config.band].name+' from the shop.',
+    options:[
+      {label:'Accept favor',action:'friendshipAccept',next:'friendship',if:p=>{const s=favorState(p,id);return !s.wait&&!s.bond.active;}},
+      {label:'Turn in favor',action:'friendshipComplete',next:'friendship',if:p=>favorState(p,id).ready},
+      {label:'Open shop',action:'shop'},
+      {label:'Back',next:'start'},
+    ],
+  };
+}
+const beforeFriendshipDialogue=runDialogueAction;
+runDialogueAction=function(action,src){
+  if(action!=='friendshipAccept' && action!=='friendshipComplete')return beforeFriendshipDialogue.apply(this,arguments);
+  const p=game.player,id=game.dialogue?.npc?.id;
+  if(!p||!Object.hasOwn(FRIENDSHIP_FAVORS,id))return false;
+  const {bond,favor,wait,ready}=favorState(p,id);
+  if(action==='friendshipAccept'){
+    if(wait||bond.active)return false;
+    const ledger=p.flags.friendship ||= {};
+    ledger[id]={...bond,active:true,progress:0};
+    addLog(favor.title+' accepted. '+favorObjective(p,favor,ledger[id])+'.','info');
+  }else{
+    if(!ready)return false;
+    bond.active=false;bond.progress=0;bond.completed++;
+    bond.nextAt=(p.playTime || 0)+FAVOR_WAIT;
+    if(favor.item)removeItem(p,favor.item,favor.count);
+    p.gold+=favor.gold;
+    invChanged();
+    addLog(favor.title+' complete. '+favor.gold.toLocaleString()+' gold and +1 friendship with '+NPCS[id].name+'.','info');
+    if(bond.completed===10)showToast('Ten hearts',ITEMS[FRIENDSHIP_FAVORS[id].band].name+' is ready to claim at the shop.');
+    if(bond.completed===3||bond.completed===6)showToast('Friendship increased',NPCS[id].name+' unlocked new shop benefits.');
+  }
+  questsChanged();
+  saveGame(true);
+  return true;
+};
+const beforeFriendshipKill=onMonsterKilled;
+onMonsterKilled=function(monster){
+  beforeFriendshipKill.apply(this,arguments);
+  const p=game.player;
+  for(const id of Object.keys(FRIENDSHIP_FAVORS)){
+    if(!friendship(p,id)?.active)continue;
+    const {bond,favor}=favorState(p,id);
+    if(favor.monster!==monster||bond.progress>=favor.count)continue;
+    bond.progress++;
+    questsChanged();
+    if(bond.progress===favor.count){
+      addLog(favor.title+' is ready to turn in to '+NPCS[id].name+'.','info');
+      saveGame(true);
+    }
+  }
+};
+</script>
+<script>
+function legacyForged(id,quality) {
+  const it=ITEMS[id];
+  if(it?.slot!=='weapon' || !RECIPES.some(r=>r.result===id)) return false;
+  return (it.crafted===true && !Object.values(MONSTERS).some(m=>m.drops?.some(drop=>drop.item===id))) ||
+    (['common','uncommon','rare'].includes(it.rarity) && quality>=80 && quality<=120 && quality!==100);
+}
+const rewardCurve=expToNext;
+expToNext=level=>2*rewardCurve(level);
+for(const monster of Object.values(MONSTERS)) if(!monster.rank) monster.hp=Math.ceil(monster.hp*1.30);
+let soloEventToken=0, sharedHunt=null;
+function awardFieldXP(mapLevel) {
+  const p=game.player;
+  if (!p) return;
+  if (p.level>=LEVEL_CAP) { showToast('Field event complete!','Maximum level reached'); saveGame(true); return; }
+  const xp=Math.max(1,Math.round(expToNext(Math.min(p.level,mapLevel,LEVEL_CAP-1))*.035));
+  gainExp(xp);
+  showToast('Field event complete!', '+'+xp.toLocaleString()+' EXP');
+  saveGame(true);
+}
+const handleFieldMessage=netHandle;
+netHandle=function(msg) {
+  if(msg.t==='world' && msg.map===game.mapId && NET.joined) {
+    const hunt=msg.field;
+    if(hunt && hunt.id!==sharedHunt?.id) {
+      showToast(hunt.name,'Work together before time runs out!');
+      addLog(hunt.name+' in '+game.map.name+'. Contribute to earn completion EXP.','level');
+    }
+    sharedHunt=hunt ? {...hunt,map:msg.map,shared:true} : null;
+  }
+  if(msg.t==='fieldClear' && NET.joined && msg.map===game.mapId && game.player) {
+    bountyEvent('event');
+    awardFieldXP(msg.level);
+    return;
+  }
+  return handleFieldMessage.apply(this,arguments);
+};
+</script>
+<script src="community.js"></script>
+<style>
+#win-centre{left:305px;top:78px;width:640px;max-height:78%;display:flex;flex-direction:column}
+#centre-body{overflow:auto;padding:12px;color:#30263a;background:#fbf0d9}
+#centre-body section{border-top:1px solid #ac9377;padding:8px 0}
+#centre-body h3,#centre-body p{margin:4px 0}
+.centre-line{display:grid;grid-template-columns:minmax(145px,1fr) 75px 72px 150px;align-items:center;gap:6px;margin:4px 0}
+#centre-open{position:absolute;left:12px;top:250px}
+</style>
+<script>
+(function(){
+  const rules=CommunityCentre, storageKey='gwenstory.community.v1';
+  const key=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+  const achievement=A('centreRestored','adventure','*','Heart of Gwen Town','Help restore the Community Centre.',50,1,p=>Number(!!p.flags.centreRestored));
+  ACHIEVEMENTS.push(achievement);ACH_BY_ID[achievement.id]=achievement;ACH_TOTAL_PTS+=achievement.pts;
+  const title=T_('townBuilder',achievement.id,'Town Builder','epic',{hp:50});
+  TITLES.push(title);TITLE_BY_ID[title.id]=title;
+
+  document.querySelector('#game-root').insertAdjacentHTML('beforeend',
+    '<button id="centre-open" class="mini-btn hidden">Restoration board</button>'+
+    '<section id="win-centre" class="window hidden"><div class="win-header"><span>Community Centre</span>'+
+    '<button class="win-close" data-close="win-centre" aria-label="Close">&times;</button></div>'+
+    '<div class="win-body" id="centre-body"></div></section>');
+  const board=document.getElementById('win-centre'),body=document.getElementById('centre-body'),button=document.getElementById('centre-open');
+  let owner=null,state=null,wait=0,notice='',localBusy=false;
+  const visiting=()=>game.state==='playing' && game.mapId==='partyCottage' && !!game.player;
+  const book=p=>p.flags.community||(p.flags.community={key:key(),worlds:{}});
+  const page=(p,world)=>book(p).worlds[world]||=( {paid:0} );
+  function draw(){
+    if(board.classList.contains('hidden'))return;
+    if(!state){body.textContent=notice||'Loading the town ledger...';return;}
+    const record=page(owner,state.world), done=rules.rooms.filter(r=>rules.complete(state.counts,r)).length;
+    body.innerHTML='<p><b>'+done+' / 4 rooms restored</b> &middot; Your restoration earnings: '+state.gold.toLocaleString()+' gold</p>'+
+      '<p>Earn gold per item and 500 gold for each room you help repair. When all four reopen, every contributor earns 2,500 more gold and the Town Builder title.</p>'+
+      (notice?'<p role="status">'+escapeHTML(notice)+'</p>':'')+
+      rules.rooms.map(r=>{
+        const fixed=rules.complete(state.counts,r);
+        const supplied=Object.keys(r.items).reduce((n,id)=>n+(state.units[id]||0),0);
+        return '<section><h3>'+r.name+'</h3><p>'+(fixed?r.restored:r.work)+' &middot; '+r.rate+' gold per item &middot; You supplied '+supplied+'</p>'+
+          Object.entries(r.items).map(([id,goal])=>{
+            const used=state.counts[id]||0,held=countItem(owner,id),qty=Math.min(held,goal-used);
+            return '<div class="centre-line"><b>'+ITEMS[id].name+'</b><span>'+used+' / '+goal+'</span><span>Bag: '+held+'</span><span>'+
+              (used===goal?'Delivered':('<button class="mini-btn" data-item-id="'+id+'" data-n="1" '+(!qty||record.pending?'disabled':'')+'>Give 1</button> '+
+              (qty>1?'<button class="mini-btn" data-item-id="'+id+'" data-n="'+qty+'" '+(record.pending?'disabled':'')+'>Give '+qty+'</button>':'')))+'</span></div>';
+          }).join('')+'</section>';
+      }).join('');
+  }
+  function receive(msg){
+    if(!visiting()||owner!==game.player||msg.key!==book(owner).key)return;
+    if(!state)notice='';
+    state=msg;const rec=page(owner,msg.world),pending=rec.pending;
+    const gold=Math.max(0,msg.gold-rec.paid), receipt=pending && msg.receipt?.id===pending.id ? msg.receipt:null;
+    const unlock=msg.restored && msg.gold>0 && !owner.flags.centreRestored;
+    if(gold || receipt || unlock){
+      const inv=structuredClone(owner.inv),stash=structuredClone(owner.stash||[]),oldGold=owner.gold,oldPaid=rec.paid;
+      let refund=0;
+      if(receipt){
+        refund=pending.qty-receipt.accepted;
+        if(refund){
+          const rest=refund-addItem(owner,pending.item,refund,true);
+          if(rest)(owner.stash||=[]).push({id:pending.item,qty:rest});
+        }
+        delete rec.pending;
+      }
+      owner.gold+=gold;rec.paid=Math.max(rec.paid,msg.gold);
+      if(unlock)owner.flags.centreRestored=true;
+      if(!saveGame(true)){
+        owner.inv=inv;owner.stash=stash;owner.gold=oldGold;rec.paid=oldPaid;
+        if(pending)rec.pending=pending;
+        if(unlock)delete owner.flags.centreRestored;
+        notice='Could not save your character. Your receipt will be retried.';draw();return;
+      }
+      notice=[receipt?'Delivered '+receipt.accepted+' '+ITEMS[pending.item].name+'.':'',refund?refund+' returned.':'',gold?'Earned '+gold.toLocaleString()+' gold.':'',unlock?'Town Builder title unlocked.':''].filter(Boolean).join(' ');
+      if(unlock)checkAchievements(false);
+      if(notice)addLog(notice,'level');invChanged();
+    }
+    draw();
+  }
+  function sync(){
+    if(!visiting()||owner!==game.player)return;
+    const id=book(owner).key,order=state?page(owner,state.world).pending:null;
+    if(NET_CAN){
+      if(NET.joined)netSend({t:'centreSync',key:id,order});
+      else {state=null;notice='Connect to the game server to view the town ledger.';draw();}
+      return;
+    }
+    if(localBusy)return;
+    localBusy=true;
+    const run=()=>{
+      if(!visiting()||owner!==game.player||book(owner).key!==id)return;
+      const raw=localStorage.getItem(storageKey), w=raw?JSON.parse(raw):rules.fresh(key());
+      let receipt=null;
+      if(order && order.world===w.id)receipt={id:order.id,accepted:rules.donate(w,id,order)};
+      if(!raw||receipt)localStorage.setItem(storageKey,JSON.stringify(w));
+      receive({...rules.summary(w,id),key:id,receipt});
+    };
+    Promise.resolve().then(()=>navigator.locks?navigator.locks.request(storageKey,run):run()).catch(()=>{
+      notice='Could not read or save the town ledger. Your pending delivery is kept.';draw();
+    }).finally(()=>{localBusy=false;});
+  }
+  board.querySelector('.win-close').onclick=()=>toggleWindow(board.id,false);
+  button.onclick=()=>{toggleWindow(board.id,true);draw();sync();};
+  body.addEventListener('click',e=>{
+    const b=e.target.closest('[data-item-id]');
+    if(!b||!visiting()||!state||owner!==game.player)return;
+    const rec=page(owner,state.world),id=b.dataset.itemId;
+    if(rec.pending)return;
+    const room=rules.rooms.find(r=>Object.hasOwn(r.items,id));
+    if(!room)return;
+    const qty=Math.min(Number(b.dataset.n),countItem(owner,id),room.items[id]-(state.counts[id]||0));
+    if(!Number.isInteger(qty)||qty<=0)return;
+    const inv=structuredClone(owner.inv);
+    removeItem(owner,id,qty);
+    rec.pending={world:state.world,id:key(),item:id,qty};
+    if(!saveGame(true)){owner.inv=inv;delete rec.pending;invChanged();notice='Save your character before donating.';draw();return;}
+    notice='Recording your delivery...';draw();sync();
+  });
+  const handle=netHandle;
+  netHandle=function(m){
+    if(m.t==='centreState'){receive(m);return;}
+    if(m.t==='centreChanged'){wait=0;return;}
+    if(m.t==='centreError'){if(owner && m.key===book(owner).key){notice='The host could not save the ledger. Your delivery will retry.';draw();}return;}
+    return handle.apply(this,arguments);
+  };
+  const previousUpdate=update;
+  update=function(dt){
+    previousUpdate.apply(this,arguments);
+    const here=visiting();button.classList.toggle('hidden',!here);
+    if(!here){board.classList.add('hidden');owner=null;state=null;wait=0;return;}
+    if(owner!==game.player){owner=game.player;state=null;notice='';wait=0;}
+    wait-=dt;if(wait<=0){wait=4;sync();}
+  };
+  const previousBackground=renderBackground;
+  renderBackground=function(ctx,map,cam,t){
+    previousBackground.apply(this,arguments);
+    if(map.id!=='partyCottage')return;
+    ctx.save();ctx.translate(Math.round(-cam.x+cam.sx),Math.round(-cam.y+cam.sy));
+    if(state?.lantern){
+      const x=200,y=854, glow=ctx.createRadialGradient(x,y,2,x,y,85);
+      glow.addColorStop(0,'#ffd26caa');glow.addColorStop(1,'#ffd26c00');
+      ctx.fillStyle=glow;ctx.fillRect(x-85,y-85,170,170);
+      ctx.fillStyle='#92573d';ctx.fillRect(x-14,y-19,28,38);ctx.fillStyle='#ffce65';ctx.fillRect(x-9,y-12,18,24);
+      drawNameTag(ctx,x,y-33,'Harbour Lantern','#3b3240','#fff3ce');
+    }
+    for(const [i,r] of rules.rooms.entries()){
+      const x=[460,1015,1570,2135][i],y=i%2?658:792;
+      const fixed=state && rules.complete(state.counts,r);
+      if(!fixed){
+        ctx.fillStyle='#514a43';ctx.fillRect(x-64,y+2,128,80);
+        ctx.save();ctx.translate(x,y+40);ctx.rotate(-.28);ctx.fillStyle='#8e7053';ctx.fillRect(-72,-14,144,11);ctx.fillRect(-72,11,144,11);ctx.restore();
+      }else{
+        ctx.strokeStyle='#447762';ctx.lineWidth=4;ctx.strokeRect(x-68,y-3,136,88);
+        for(let j=-2;j<=2;j++){ctx.fillStyle=j%2?'#f8c860':'#7fbba0';ctx.beginPath();ctx.arc(x+j*25,y-7+Math.abs(j)*2,5,0,Math.PI*2);ctx.fill();}
+      }
+      if(fixed){
+        const shelfY=i%2?745:940, top=shelfY-48;
+        ctx.fillStyle='#79563f';ctx.fillRect(x-57,top,114,7);ctx.fillRect(x-52,top,7,48);ctx.fillRect(x+45,top,7,48);
+        if(i===0){
+          for(let j=0;j<5;j++){const jar=x-46+j*20;ctx.fillStyle=['#bd694d','#c69a51','#76945c'][j%3];ctx.fillRect(jar,top-20,14,20);ctx.fillStyle='#dac797';ctx.fillRect(jar,top-23,14,4);}
+        }else if(i===1){
+          ctx.fillStyle='#54616e';ctx.fillRect(x-28,top-17,55,10);ctx.fillRect(x-14,top-7,28,7);
+          ctx.fillStyle='#a5784f';ctx.fillRect(x+23,top-11,24,4);ctx.fillStyle='#53636a';ctx.fillRect(x+40,top-17,8,12);
+        }else if(i===2){
+          ctx.fillStyle='#79584d';ctx.fillRect(x-45,top-28,90,76);ctx.fillStyle='#42353a';ctx.fillRect(x-30,top-12,60,60);
+          for(let j=0;j<3;j++){ctx.fillStyle=j===1?'#ffe19c':'#e99855';ctx.beginPath();ctx.ellipse(x+(j-1)*12,shelfY-16,9,14+Math.sin(t*4+j)*3,0,0,Math.PI*2);ctx.fill();}
+        }else{
+          ctx.fillStyle='#6d4d49';ctx.fillRect(x-51,top-44,102,44);
+          for(let j=0;j<10;j++){const height=21+(j%3)*6;ctx.fillStyle=['#d2a66f','#81a18b','#ab8093'][j%3];ctx.fillRect(x-46+j*9,top-height,7,height);}
+        }
+      }
+      drawNameTag(ctx,x,y-32,r.name,'#3b3240','#fff3ce');
+      drawNameTag(ctx,x,y+108,state?(fixed?r.restored:'Awaiting supplies'):'Town ledger','#3b3240',fixed?'#a6e1b8':'#e7c39b');
+    }
+    ctx.restore();
+  };
+})();
+</script>
+
+<style>
+#market-open{position:absolute;left:12px;top:250px}
+#win-market{width:420px;left:390px;top:120px}
+#market-body{padding:16px;background:#342538;color:#fff0d3}
+#market-body p{margin:0 0 9px}
+#market-body button{margin-right:6px}
+</style>
+<script>
+(()=>{
+  let marketState=null, owner=null, wait=0, notice='', observedRun=null;
+  const flankDrops=new Set();
+  document.querySelector('#game-root').insertAdjacentHTML('beforeend',
+    '<button id="market-open" class="mini-btn hidden">Harbour Night Market</button>'+
+    '<section id="win-market" class="window hidden"><div class="win-header"><span>Harbour Night Market</span>'+
+    '<button class="win-close" aria-label="Close">&times;</button></div><div class="win-body" id="market-body"></div></section>');
+  const win=document.getElementById('win-market'),body=document.getElementById('market-body'),launch=document.getElementById('market-open');
+  const inHarbour=()=>game.mapId==='harbourCity' && game.state==='playing' && !!game.player;
+  const near=x=>Math.abs(game.player.x-x)<=185 && Math.abs(game.player.y-980)<=125;
+  const book=p=>p.flags.community||=( {key:Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join(''),worlds:{}} );
+  function sendMarket(action,item){
+    if(!NET.joined||!inHarbour()||owner!==game.player)return;
+    netSend({t:'market',action,item,key:book(owner).key,run:marketState?.run?.id});
+  }
+  function draw(){
+    if(win.classList.contains('hidden'))return;
+    const state=marketState,r=state?.run;
+    let text='',actions='';
+    const btn=(action,label,item)=>'<button class="mini-btn" data-market="'+action+'"'+(item?' data-ingredient="'+item+'"':'')+'>'+label+'</button>';
+    if(!NET.joined)text='Join the multiplayer server to host the market.';
+    else if(!state)text=notice||'Checking the town ledger…';
+    else if(!state.unlocked)text='Restore Willowbrook Pantry and Harbour Workshop at the Community Centre to unlock the market.';
+    else if(!r){
+      text='Meet at the Night Market stall. Two players must vote to open.';
+      if(near(1700))actions=btn('vote',state.ready?'Withdraw vote':'Vote to open')+' '+state.votes+' / 2 ready';
+    }else if(!r.role)text='Another pair is running the market. Look for the cart and serving stall around the harbour.';
+    else if(r.phase==='prep'){
+      text=r.role==='angler'?'Land two fish with the Harbour Fishing minigame at the pier.':
+        'Walk beside the supply cart to escort it east. Fix its wheels when it stops.';
+      text+=' Fish landed '+r.fish+'/2. '+(r.cart>=2400?'Cart delivered.':'Cart at '+r.cart+' px.');
+      if(r.role==='porter' && r.repair && near(r.cart))actions=btn('repair','Repair wheel');
+    }else if(r.phase==='serve'){
+      text=escapeHTML(r.dish)+' · '+r.step+'/4 ingredients served. ';
+      if(r.showing)text+='Remember the order: '+r.order.map(escapeHTML).join(' → ');
+      else if(!near(1700))text+='Return to the market stall.';
+      else if(r.turn!==r.role)text+='Your partner is serving.';
+      else{
+        text+='Serve the next ingredient.';
+        actions=['Herbs','Lemon','Salt'].map(x=>btn('serve',x,x)).join('');
+      }
+    }else text=r.phase==='done'?'Market complete. You both earned 1,200 gold and lit the Community Centre lantern.':'Saving market rewards…';
+    if(r?.role&&['prep','serve'].includes(r.phase))text+=' Time left '+r.seconds+'s.';
+    const content='<p>'+text+'</p>'+actions+(notice && state?'<p role="status">'+escapeHTML(notice)+'</p>':'');
+    if(body.innerHTML!==content)body.innerHTML=content;
+  }
+  win.querySelector('.win-close').onclick=()=>toggleWindow(win.id,false);
+  launch.onclick=()=>{toggleWindow(win.id,true);draw();sendMarket('status');};
+  body.addEventListener('click',e=>{
+    const b=e.target.closest('[data-market]');
+    if(!b)return;
+    sendMarket(b.dataset.market,b.dataset.ingredient);
+  });
+  const handle=netHandle;
+  netHandle=function(m){
+    if(m.t==='marketState'){
+      if(!inHarbour()||owner!==game.player||m.key!==book(owner).key)return;
+      marketState=m;notice='';
+      if(m.run?.role && observedRun!==m.run.id){
+        observedRun=m.run.id;
+        showToast('Harbour Night Market',m.run.role==='angler'?'Land two fish at the pier.':'Escort the supply cart.');
+      }
+      const paid=book(owner).marketPaid||=( {});
+      const previous=paid[m.world]||0, delta=m.earnings-previous;
+      if(delta>0){
+        owner.gold+=delta;paid[m.world]=m.earnings;
+        if(saveGame(true))addLog('Night Market reward: '+delta.toLocaleString()+' gold.','level');
+        else {owner.gold-=delta;paid[m.world]=previous;notice='Reward is waiting for your character save.';}
+      }
+      draw();return;
+    }
+    if(m.t==='marketFinished'){wait=0;return;}
+    if(m.t==='marketError'){notice='The market ledger is temporarily unavailable.';draw();return;}
+    if(m.t==='bossFlanked' && m.map===game.mapId)showToast(m.name+' staggered','Five seconds of increased damage!');
+    if(m.t==='welcome')flankDrops.clear();
+    if(m.t==='mobDeath' && m.flankReward && NET.joined && game.state==='playing' && game.mapId===m.map && !flankDrops.has(m.mob?.id)){
+      flankDrops.add(m.mob.id);
+      if(flankDrops.size>2000)flankDrops.delete(flankDrops.values().next().value);
+      const level=MONSTERS[m.mob.kind]?.level||0;
+      const id=level>=80?'astralAlloy':level>=60?'lanternResin':level>=40?'magmaIngot':level>=20?'crystalShard':'rockFragment';
+      const p=game.player;
+      if(!addItem(p,id,1,true))(p.stash||=[]).push({id,qty:1});
+      addLog('Flank reward: '+ITEMS[id].name+'.','level');invChanged();saveGame(true);
+    }
+    return handle.apply(this,arguments);
+  };
+  window.marketFishLanded=()=>sendMarket('fish');
+  const updateBeforeMarket=update;
+  update=function(dt){
+    updateBeforeMarket.apply(this,arguments);
+    const here=inHarbour();launch.classList.toggle('hidden',!here);
+    if(!here){win.classList.add('hidden');marketState=null;owner=null;wait=0;return;}
+    if(owner!==game.player){owner=game.player;marketState=null;wait=0;}
+    wait-=dt;
+    if(wait<=0){wait=marketState?.run?1:2;sendMarket('status');draw();}
+  };
+  const oldBackground=renderBackground;
+  renderBackground=function(ctx,map,cam,t){
+    oldBackground.apply(this,arguments);
+    if(map.id!=='harbourCity')return;
+    ctx.save();ctx.translate(Math.round(-cam.x+cam.sx),Math.round(-cam.y+cam.sy));
+    const x=1700,y=980,r=marketState?.run;
+    ctx.fillStyle='#845146';ctx.fillRect(x-82,y-27,164,27);
+    ctx.fillStyle='#ed9b68';ctx.fillRect(x-92,y-33,184,7);
+    drawNameTag(ctx,x,y-53,'Night Market Stall','#352a43','#ffe8aa');
+    if(r?.phase==='prep'&&r.cart<2400){
+      ctx.fillStyle='#8d5743';ctx.fillRect(r.cart-39,y-30,78,24);
+      ctx.strokeStyle='#453047';ctx.lineWidth=4;
+      for(const dx of [-25,25]){ctx.beginPath();ctx.arc(r.cart+dx,y-9,9,0,Math.PI*2);ctx.stroke();}
+      drawNameTag(ctx,r.cart,y-66,r.repair?'Wheel needs repair':'Supply cart','#352a43','#ffd297');
+    }
+    ctx.restore();
+  };
+  const oldMonster=renderMonster;
+  renderMonster=function(ctx,m){
+    oldMonster.apply(this,arguments);
+    if(m.dead||!m.def.rank)return;
+    const text=m.exposed>0?'Exposed · '+Math.ceil(m.exposed)+'s':
+      m.flankReady&&m.cast?(m.flank==null?'Flank now · skills from both sides':m.flank===NET.id?'Partner: strike from the other side':'Strike from the opposite side'):'';
+    if(text)drawNameTag(ctx,m.x,m.y-m.def.h-82,text,'#382844','#ffdb79');
+  };
+})();
 </script>
 </body>
 </html>

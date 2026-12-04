@@ -31,8 +31,15 @@ const look = v => {
   }
   return out;
 };
-const profile = m => ({ level: Math.round(num(m.level, 1, 999, 1)), job: clean(m.job, 32) || 'beginner', subJob: clean(m.subJob, 32), guardLevel: Math.floor(num(m.guardLevel, 0, 20)), partySkillLevel: Math.floor(num(m.partySkillLevel, 0, 20)), look: look(m.look), weapon: clean(m.weapon, 64) });
+const profile = m => ({ fieldTier:Math.floor(num(m.fieldTier,0,100,0)), level: Math.round(num(m.level, 1, 999, 1)), job: clean(m.job, 32) || 'beginner', subJob: clean(m.subJob, 32), guardLevel: Math.floor(num(m.guardLevel, 0, 20)), partySkillLevel: Math.floor(num(m.partySkillLevel, 0, 20)), look: look(m.look), weapon: clean(m.weapon, 64) });
+const accountAPI = require('./accounts')();
 const server = http.createServer((req, res) => {
+  if(req.method==='GET' && req.url==='/community.js'){
+    fs.readFile(path.join(__dirname,'community.js'),(err,data)=>{
+      res.writeHead(err?500:200,{'Content-Type':'application/javascript; charset=utf-8','Cache-Control':'no-store'}).end(err?'':data);
+    });return;
+  }
+  if (req.url.startsWith('/api/account/')) { accountAPI(req,res); return; }
   if (req.method !== 'GET' || !['/', '/index.html', '/' + encodeURIComponent(path.basename(gamePath))].includes(req.url.split('?')[0])) { res.writeHead(404).end('Not found'); return; }
   fs.readFile(gamePath, (err, data) => {
     if (err) { res.writeHead(500).end('Game HTML could not be read'); return; }
@@ -108,7 +115,7 @@ function uniqueName(raw, id) {
 wss.on('connection', ws => {
   ws.id = nextId++; ws.authed = !roomKey; ws.alive = true;
   ws.on('error', () => {}); ws.on('pong', () => { ws.alive = true; });
-  send(ws,{ t:'hi', id:ws.id, keyRequired:!ws.authed,coop:1,partyGuard:1,partyTools:1,skillVisuals:1,dungeons:1,reviveTools:1,tradeTools:1,tradeQuality:1,partyFeatures:1 }); if (ws.authed) party();
+  send(ws,{ t:'hi', id:ws.id, keyRequired:!ws.authed,coop:1,partyGuard:1,partyTools:1,skillVisuals:1,dungeons:1,reviveTools:1,tradeTools:1,tradeQuality:2,partyFeatures:1 }); if (ws.authed) party();
   ws.on('message', (raw, binary) => {
     if (binary) return;
     let m; try { m = JSON.parse(raw.toString()); } catch { return; }
@@ -121,7 +128,7 @@ wss.on('connection', ws => {
     let p = players.get(ws.id);
     if (m.t === 'join') {
       ws.partyTools = m.partyTools === 1;
-      ws.tradeTools = m.tradeTools === 1; ws.tradeQuality = m.tradeQuality === 1;
+      ws.tradeTools = m.tradeTools === 1; ws.tradeQuality = m.tradeQuality === 2 ? 2 : 1;
       if (!p && players.size >= MAX) { ws.close(1013,'Room full'); return; }
       if (!p) {
         p = { id:ws.id, name:uniqueName(m.name,ws.id), ...profile(m), st:{map:'',x:0,y:0,f:1,s:'stand',a:-1,an:'',hp:100} };
@@ -136,7 +143,7 @@ wss.on('connection', ws => {
       const map = clean(m.map,64), oldMap = p.st.map; if(!Object.hasOwn(MAPS,map) || (MASTERY_MAP_ACCESS[map] || 0) > num(m.masteryAccess,0,3) || !allowDungeonMap(p,map))return; p.masteryAccess=num(m.masteryAccess,0,3);
       if (endgameLevels.has(map) && (p.masteryAccess < 2 || p.level < endgameLevels.get(map))) return;
       const priorPresence=p.st;
-      p.st = {map,x:num(m.x,-1e6,1e6),y:num(m.y,-1e6,1e6),f:m.f===-1?-1:1,s:['stand','walk','jump','climb','hurt'].includes(m.s)?m.s:'stand',a:num(m.a,-1,100,-1),an:clean(m.an,48),hp:num(m.hp,0,100,100),paused:!!m.paused,ghost:!!m.ghost,guard:!!m.guard,activeQuests:Array.isArray(m.activeQuests)?m.activeQuests.slice(0,100).filter(id=>typeof id==="string"&&/^[A-Za-z0-9_]{1,64}$/.test(id)):[],trophies:Math.floor(num(m.trophies,0,63))};
+      p.st = {map,x:num(m.x,-1e6,1e6),y:num(m.y,-1e6,1e6),f:m.f===-1?-1:1,s:['stand','walk','jump','climb','hurt'].includes(m.s)?m.s:'stand',a:num(m.a,-1,100,-1),an:clean(m.an,48),hp:num(m.hp,0,100,100),paused:!!m.paused,ghost:!!m.ghost,guard:!!m.guard,activeQuests:Array.isArray(m.activeQuests)?m.activeQuests.slice(0,100).filter(id=>typeof id==="string"&&/^[A-Za-z0-9_]{1,64}$/.test(id)):[]};
       revivePresence(p,priorPresence); if(map==='partyCottage'&&oldMap!==map)sendCottageDecor();
       const s = p.st; broadcast({t:'pos',l:[[p.id,s.map,s.x,s.y,s.f,s.s,s.a,s.an,s.hp,s.guard,Math.max(0,(p.downUntil||0)-Date.now())]]},ws); if (oldMap !== map) { const w=getWorld(map); syncParty(w); if(worlds.has(oldMap))syncParty(worlds.get(oldMap)); party();  }
     } else if (m.t === 'warriorTaunt') { warriorTaunt(p); }
@@ -145,6 +152,8 @@ wss.on('connection', ws => {
     else if (m.t === 'skillVisual') { if (ws.partyTools) relaySkillVisual(p,m); }
     else if (typeof m.t==='string'&&m.t.startsWith('trade')) { if(ws.tradeTools) handleTrade(p,m); }
     else if (m.t === 'shareQuestClue') { if(ws.partyTools) sendSharedQuestClue(p,m); }
+    else if (m.t === 'market') { marketRequest(p,m); }
+    else if (m.t === 'centreSync') { communityRequest(p,m); }
     else if (m.t === 'cottageEdit') { if(ws.partyTools) changeCottageDecor(p,m); }
     else if (m.t === 'reviveHold') { if(ws.partyTools) holdRescue(p,m); }
     else if (m.t === 'dungeonEnter') { if(ws.partyTools) dungeonEnter(p,m); }
@@ -488,15 +497,29 @@ function spawnMonster(zone,initial){const m=baseSpawn(zone,initial);m.uid=nextMo
 function bossThink(m,dt){if(m.baiting)return;baseBossThink(m,dt);const p=game.player,d=m.def;if(!d.rank||m.dead)return;const fighting=game.time-(m.lastHit??-99)<10;const near=!!p&&bossNear(m,p);if(!near&&!fighting){m.leashT=(m.leashT||0)+dt;if(m.leashT>6&&m.hp<d.hp){m.hp=Math.min(d.hp,m.hp+d.hp*.05*dt);if(m.hp>=d.hp){m.enraged=false;m.announced=false;m.reachT=0;m.contributors.clear();}}}else m.leashT=0;if(!p||!fighting){m.reachT=0;return;}const above=m.zone.y-p.y>110,outside=p.x<m.zone.x1-50||p.x>m.zone.x2+50;m.reachT=!near||above||outside?(m.reachT||0)+dt:Math.max(0,(m.reachT||0)-dt*2);m.reachCd=Math.max(0,(m.reachCd||0)-dt);if(m.reachT>2.5&&m.reachCd<=0&&!m.cast){m.reachCd=m.enraged?2.6:3.6;const dmg=Math.round(Math.max(d.damage,...(d.attacks||[]).map(a=>a.dmg||0))*.8);for(let i=-1;i<=1;i++){const x=clamp(p.x+i*70+rand(-15,15),30,game.map.width-30),floor=findFloorBelow(x,p.y-10);game.enemyShots.push({x,y:floor-640-rand(0,120),vx:0,vy:560,r:15,dmg,color:'#ff4d6d',life:4,t:0,floor,rain:true});}}}
 function updateEnemyShots(dt){for(const s of game.enemyShots){s.t+=dt;s.life-=dt;s.x+=s.vx*dt;s.y+=s.vy*dt;if(s.rain&&s.y>=s.floor){s.dead=true;game.effects.push({type:'impact',x:s.x,y:s.floor-6,t:0,dur:.25,crit:true});for(const p of active)if(Math.abs(p.x-s.x)<s.r+22&&Math.abs(p.y-s.floor)<40)hurt(p,s.dmg,s.x);continue;}for(const p of active){const b=playerBox(p);if(s.x>b.x1-s.r&&s.x<b.x2+s.r&&s.y>b.y1-s.r&&s.y<b.y2+s.r*.3&&hurt(p,s.dmg,s.x)){s.dead=true;break;}}if(s.life<=0)s.dead=true;}game.enemyShots=game.enemyShots.filter(s=>!s.dead);}
 function getWorld(id){if(!Object.hasOwn(MAPS,id))return null;if(worlds.has(id))return worlds.get(id);const w={id,map:MAPS[id],monsters:[],respawns:[],enemyShots:[],effects:[],particles:[],time:0,party:1,state:'playing',player:null};worlds.set(id,w);game=w;const split=w.map.id==="skyDungeon2"&&mapPlayers(id).some(p=>p.dungeonRun?.challenge);for(const z of split?[]:w.map.spawns)for(let i=0;i<z.count;i++)w.monsters.push(spawnMonster(z,true));return w;}
-function wireMob(m){return {id:m.uid,kind:m.def.id,zone:m.zone,x:m.x,y:m.y,vx:m.vx,vy:m.vy,facing:m.facing,hp:m.hp,party:m.party,dead:m.dead,deathTimer:m.deathTimer,spawnTimer:m.spawnTimer,animTime:m.animTime,squash:m.squash,hurtTimer:m.hurtTimer,hpBarTimer:m.hpBarTimer,onGround:m.onGround,enraged:!!m.enraged,cast:m.cast?{index:m.def.attacks.indexOf(m.cast.a),t:m.cast.t,dir:m.cast.dir}:null,chargeT:m.chargeT||0,summoned:!!m.summoned,summoner:m.summoner?.uid||0};}
-function snapshot(w){return {t:'world',map:w.id,party:w.party,mobs:w.monsters.map(wireMob),shots:w.enemyShots.map(s=>({x:s.x,y:s.y,vx:s.vx,vy:s.vy,r:s.r,color:s.color,life:s.life,t:s.t,floor:s.floor,rain:s.rain})),effects:w.effects.splice(0)};}
+function wireMob(m){return {id:m.uid,kind:m.def.id,zone:m.zone,x:m.x,y:m.y,vx:m.vx,vy:m.vy,facing:m.facing,hp:m.hp,party:m.party,dead:m.dead,deathTimer:m.deathTimer,spawnTimer:m.spawnTimer,animTime:m.animTime,squash:m.squash,hurtTimer:m.hurtTimer,hpBarTimer:m.hpBarTimer,onGround:m.onGround,enraged:!!m.enraged,cast:m.cast?{index:m.def.attacks.indexOf(m.cast.a),t:m.cast.t,dir:m.cast.dir}:null,chargeT:m.chargeT||0,exposed:Math.max(0,(m.exposedUntil||0)-game.time),flank:m.cast&&m.flank?.cast===m.cast?m.flank.id:null,flankReady:m.def.rank==='boss'&&!m.baiting&&(m.openingReady||0)<=game.time && m.party>1,summoned:!!m.summoned,summoner:m.summoner?.uid||0};}
+function snapshot(w){return {t:'world',map:w.id,field:fieldStatus(w),party:w.party,mobs:w.monsters.map(wireMob),shots:w.enemyShots.map(s=>({x:s.x,y:s.y,vx:s.vx,vy:s.vy,r:s.r,color:s.color,life:s.life,t:s.t,floor:s.floor,rain:s.rain})),effects:w.effects.splice(0)};}
 function syncParty(w){const n=Math.max(1,mapPlayers(w.id).length);if(w.party!==n){w.party=n;for(const m of w.monsters)scaleMonster(m,n);}}
-function hitMob(p,msg,comboSplash=false,ultimateTarget=null){const w=worlds.get(p.st.map);if(!w||msg.map!==w.id||p.st.hp<=0||p.st.paused)return;const m=ultimateTarget||w.monsters.find(m=>m.uid===msg.id);if(!m||m.dead||m.spawnTimer>0)return;if(!ultimateTarget){const now=Date.now();if(now-(p.hitWindow||0)>1000){p.hitWindow=now;p.hitCount=0;}if((p.hitCount=(p.hitCount||0)+1)>80)return;if(Math.abs(p.st.x-m.x)>1800||Math.abs(p.st.y-m.y)>1000)return;}const rawDamage=Math.round(num(msg.damage,0,10000000));if(!rawDamage)return;const damage=!comboSplash?Math.max(1,Math.round(rawDamage*0.5)):rawDamage;const kb=num(msg.kb,0,2000),dir=msg.dir===-1?-1:1;game=w;syncParty(w);const seals=w.map.finalRoom&&p.dungeonRun?.progress.at(-1).seals; const protectedWarden=m.def.id===p.dungeonRun?.d.boss&&seals; const duo=protectedWarden&&mapPlayers(w.id).filter(q=>q.st.hp>0).length===2; const guardedDamage=(m.guardBrokenUntil||0)>w.time?Math.round(damage*1.25):damage; const comboDamage=comboSplash?guardedDamage:applyPartyCombo(p,m,w,guardedDamage,msg.comboSkill===true); const landed=duo&&seals.open<=0?Math.max(1,Math.round(comboDamage*.15)):comboDamage; m.hp=Math.max(0,m.hp-landed);if(!comboSplash&&p.job==='ranger')applyRangerDebuff(m,msg.debuff,landed,p,w);m.lastHit=w.time;m.lastAttacker=p.id;m.contributors.add(p.id);m.aggroTimer=8;m.hpBarTimer=5;m.squash=.3;if(kb>0&&(!m.def.rank||(m.staggerUntil||0)<=w.time)){m.vx=dir*kb;m.hurtTimer=.35;if(m.onGround){m.vy=-150;m.onGround=false;}m.facing=-dir;if(m.def.rank)m.staggerUntil=w.time+3;}mapBroadcast(w.id,{t:'mobHit',map:w.id,id:m.uid,hp:m.hp,damage:landed,crit:!!msg.crit,x:m.x,y:m.y,kind:m.def.id});if(m.hp>0)return;m.dead=true;m.deathTimer=0;m.cast=null;m.chargeT=0;
+function fieldHit(m, level, weaponTier, crit, damage, attacker, now) {
+  if (m.def.rank || m.evt || m.def.evtOnly) return damage;
+  const qualified = weaponTier > 0 && weaponTier >= m.def.level-10 && level >= m.def.level;
+  if (qualified && crit && m.hp === m.def.hp) return Math.max(damage,m.hp);
+  if (qualified || level > m.def.level+5) return damage;
+  if (m.hp === m.def.hp && m.openingUntil == null) {
+    m.openingUntil=now+.38;
+    m.openingAttacker=attacker;
+  }
+  if (m.openingAttacker===attacker && now<=m.openingUntil)
+    return Math.min(damage,Math.max(0,m.hp-Math.ceil(m.def.hp*.20)));
+  return damage;
+}
+function hitMob(p,msg,comboSplash=false,ultimateTarget=null){const w=worlds.get(p.st.map);if(!w||msg.map!==w.id||p.st.hp<=0||p.st.paused)return;const m=ultimateTarget||w.monsters.find(m=>m.uid===msg.id);if(!m||m.dead||m.spawnTimer>0)return;if(!ultimateTarget){const now=Date.now();if(now-(p.hitWindow||0)>1000){p.hitWindow=now;p.hitCount=0;}if((p.hitCount=(p.hitCount||0)+1)>80)return;if(Math.abs(p.st.x-m.x)>1800||Math.abs(p.st.y-m.y)>1000)return;}const rawDamage=Math.round(num(msg.damage,0,10000000));if(!rawDamage)return;const damage=!comboSplash?Math.max(1,Math.round(rawDamage*0.5)):rawDamage;const kb=num(msg.kb,0,2000),dir=msg.dir===-1?-1:1;game=w;syncParty(w);const seals=w.map.finalRoom&&p.dungeonRun?.progress.at(-1).seals; const protectedWarden=m.def.id===p.dungeonRun?.d.boss&&seals; const duo=protectedWarden&&mapPlayers(w.id).filter(q=>q.st.hp>0).length===2; const guardedDamage=(m.guardBrokenUntil||0)>w.time?Math.round(damage*1.25):damage; const comboDamage=comboSplash?guardedDamage:applyPartyCombo(p,m,w,guardedDamage,msg.comboSkill===true); const adjusted=duo&&seals.open<=0?Math.max(1,Math.round(comboDamage*.15)):comboDamage; const openingDamage=bossOpening(p,m,w,!comboSplash && msg.comboSkill===true,adjusted); const landed=fieldHit(m,p.level,p.fieldTier,!!msg.crit,openingDamage,p.id,w.time); m.hp=Math.max(0,m.hp-landed);m.lastHit=w.time;m.lastAttacker=p.id;m.contributors.add(p.id);m.aggroTimer=8;m.hpBarTimer=5;m.squash=.3;if(kb>0&&(!m.def.rank||(m.staggerUntil||0)<=w.time)){m.vx=dir*kb;m.hurtTimer=.35;if(m.onGround){m.vy=-150;m.onGround=false;}if(!(m.tauntUntil>w.time))m.facing=-dir;if(m.def.rank)m.staggerUntil=w.time+3;}if(!comboSplash&&p.job==='ranger')applyRangerDebuff(m,msg.debuff,landed,p,w);mapBroadcast(w.id,{t:'mobHit',map:w.id,id:m.uid,hp:m.hp,damage:landed,crit:!!msg.crit,x:m.x,y:m.y,kind:m.def.id});if(m.hp>0)return;m.dead=true;m.deathTimer=0;m.cast=null;m.chargeT=0;
   const eligible=mapPlayers(w.id).filter(q=>q.st.hp>0&&((duo&&seals.open>0)||m.contributors.has(q.id)||(Math.abs(q.st.x-m.x)<(m.def.rank?850:450)&&Math.abs(q.st.y-m.y)<(m.def.rank?500:240))));
   if(m.def.rank){for(const x of w.monsters)if(x.summoner===m&&!x.dead){x.dead=true;x.deathTimer=0;x.hp=0;}w.enemyShots=[];}
+  advanceFieldHunt(w,m);
   const mob=wireMob(m);
   const shared=new Set([...m.contributors].flatMap(id=>{const source=players.get(id);return source?.st.map===w.id?source.st.activeQuests||[]:[];}));
-  for(const q of mapPlayers(w.id))send(q.socket,{questShares:q.st.hp>0?(q.st.activeQuests||[]).filter(id=>shared.has(id)):[],t:'mobDeath',map:w.id,mob,reward:eligible.includes(q),challengeBonus:!!(duo&&seals.open>0)});
+  for(const q of mapPlayers(w.id))send(q.socket,{questShares:q.st.hp>0?(q.st.activeQuests||[]).filter(id=>shared.has(id)):[],t:'mobDeath',map:w.id,mob,flankReward:!!m.openingCrew?.has(q.id)&&eligible.includes(q),reward:eligible.includes(q),challengeBonus:!!(duo&&seals.open>0)});
 }
 const ULTIMATE_JOBS = new Set(["paladin","berserker","crossbowman","musketman","stormMage","fireMage","assassin","bandit"]);
 
@@ -507,6 +530,7 @@ function castMapUltimate(p, msg) {
       now < (p.ultimateReadyAt || 0) || !ULTIMATE_JOBS.has(msg.job) ||
       msg.job !== p.subJob) return;
   const power = num(msg.power, 0, 1000000);
+  const finalDamage = 1 + num(msg.finalDamage, 0, 10) / 100;
   if (!power) return;
   const crit = num(msg.crit, 1, 10, 1);
   const bossBonus = num(msg.bossBonus, 0, 500);
@@ -515,7 +539,7 @@ function castMapUltimate(p, msg) {
   for (const monster of [...w.monsters]) {
     if (monster.dead || monster.spawnTimer > 0) continue;
     const raw = power * 24 * crit * (monster.def.rank ? 1 + bossBonus / 100 : 1);
-    const damage = Math.max(1, Math.round(raw - monster.def.defence * 0.5));
+    const damage = Math.max(1, Math.round((raw - monster.def.defence * 0.5) * finalDamage));
     hitMob(p, { map: w.id, id: monster.uid, damage, crit: crit > 1 }, false, monster);
   }
 }
@@ -725,7 +749,7 @@ function handleTrade(p,m){
   if(m.t==='tradeOffer'&&t.phase==='offers'){
     const item=typeof m.item==='string'&&/^[A-Za-z0-9_]{1,64}$/.test(m.item)?m.item:'';
     const qty=item?Math.floor(num(m.qty,1,99)):0;
-    t.offers[i]={item,qty,quality:Math.floor(num(m.quality,70,130,100)),gold:Math.floor(num(m.gold,0,1000000000))};
+    t.offers[i]={item,qty,forged:p.socket.tradeQuality===2 && m.forged===true,quality:Math.floor(num(m.quality,70,130,100)),gold:Math.floor(num(m.gold,0,1000000000))};
     t.ready=[false,false];t.version++;t.until=Date.now()+120000;updateTrade(t);return;
   }
   if(m.t==='tradeConfirm'&&t.phase==='offers'&&m.version===t.version){
@@ -849,10 +873,244 @@ function tickPartySpaces(dt,broadcastNow){
     }
     if(broadcastNow)mapBroadcast('duckMeadow',{t:'duckRescueState',...duckRescue});
   }
-  if(broadcastNow&&mapPlayers('partyCottage').length){
-    const plaques=[...players.values()].filter(p=>['gwenTown','partyCottage','duckMeadow'].includes(p.st.map))
-      .map(p=>({id:p.id,name:p.name,t:p.st.trophies||0}));
-    mapBroadcast('partyCottage',{t:'cottagePlaques',plaques});
+
+}
+
+
+
+const marketMenus=[
+  {fish:'Pier Perch', sides:['Herbs','Salt','Lemon','Herbs']},
+  {fish:'Lantern Sardine', sides:['Lemon','Herbs','Salt','Lemon']},
+  {fish:'Breakwater Bream', sides:['Salt','Lemon','Herbs','Salt']}
+];
+const marketVotes=new Map();
+let market=null;
+const harbour='harbourCity';
+const nearHarbour=(p,x,range=185)=>p?.st.map===harbour && p.st.hp>0 && Math.abs(p.st.x-x)<=range && Math.abs(p.st.y-980)<=125;
+const cloudLedger=()=>!process.env.GWEN_COMMUNITY_FILE && process.env.SUPABASE_URL && process.env.SUPABASE_SECRET_KEY;
+const marketUnlocked=world=>centreRules.rooms.slice(0,2).every(room=>centreRules.complete(world.counts,room));
+function marketView(p,key,world){
+  const run=market;
+  const role=run?.crew.find(q=>q.id===p.id && q.key===key);
+  send(p.socket,{t:'marketState',key,unlocked:marketUnlocked(world),lantern:!!world.market?.lantern,
+    earnings:world.market?.paid?.[key]||0,world:world.id,votes:marketVotes.size,ready:marketVotes.get(p.id)===key,
+    run:run?{id:run.id,phase:run.phase,role:role?.job,fish:run.fish,cart:Math.round(run.x),repair:run.repair,
+      dish:run.menu.fish,order:run.phase==='serve' && Date.now()<run.reveal ? run.menu.sides.slice(run.step):null,
+      showing:run.phase==='serve' && Date.now()<run.reveal,step:run.step,
+      turn:run.crew[run.step%2].job,seconds:Math.max(0,Math.ceil((run.end-Date.now())/1000))}:null});
+}
+async function marketRequest(p,msg){
+  if(p.st.map!==harbour || !centreRules.validKey(msg.key))return;
+  const reading=['vote','status'].includes(msg.action);
+  if(reading && p.marketBusy)return;
+  if(reading)p.marketBusy=true;
+  try{
+    const run=market, actor=run?.crew.find(q=>q.id===p.id && q.key===msg.key);
+    if(['fish','serve','repair'].includes(msg.action) && msg.run!==run?.id)return;
+    if(msg.action==='fish' && run?.phase==='prep' && actor?.job==='angler' && nearHarbour(p,785,260)){
+      if(Date.now()-run.lastFish>=2500){run.fish=Math.min(2,run.fish+1);run.lastFish=Date.now();}
+      return;
+    }
+    if(msg.action==='repair' && run?.phase==='prep' && actor?.job==='porter' && nearHarbour(p,run.x) && run.repair){
+      run.repair=false;
+      return;
+    }
+    if(msg.action==='serve' && run?.phase==='serve' && actor?.job===run.crew[run.step%2].job &&
+       Date.now()>=run.reveal && nearHarbour(p,1700)){
+      if(msg.item!==run.menu.sides[run.step]){
+        run.reveal=Date.now()+3000;
+        return;
+      }
+      if(++run.step===run.menu.sides.length){
+        run.phase='saving';
+        try {
+          await saveMarket(run);
+          run.phase='done';
+          run.end=Date.now()+45000;
+          mapBroadcast(harbour,{t:'marketFinished'});
+        }catch(err){
+          run.phase='serve';run.step--;
+          throw err;
+        }
+      }
+      return;
+    }
+    if(!['vote','status'].includes(msg.action))return;
+    if(msg.action==='status' && Date.now()<(p.marketReadAt||0))return;
+    p.marketReadAt=Date.now()+800;
+    const world=await marketLedger(msg.key,msg.action==='vote');
+    if(msg.action==='vote' && !market && nearHarbour(p,1700) && marketUnlocked(world)){
+      if(marketVotes.get(p.id)===msg.key)marketVotes.delete(p.id);
+      else if(![...marketVotes.values()].includes(msg.key))marketVotes.set(p.id,msg.key);
+      const crew=[...marketVotes].filter(([id])=>nearHarbour(players.get(id),1700)).slice(0,2);
+      if(crew.length===2){
+        const id=randomUUID();
+        market={id,crew:crew.map(([id,key],i)=>({id,key,job:i===0?'angler':'porter'})),
+          phase:'prep',menu:marketMenus[Math.floor(Math.random()*marketMenus.length)],fish:0,lastFish:0,
+          x:1000,repair:false,nextStop:1480,step:0,end:Date.now()+12*60000};
+        marketVotes.clear();
+      }
+    }
+    marketView(p,msg.key,world);
+  }catch(err){
+    console.warn('Harbour Night Market:',err.message);
+    send(p.socket,{t:'marketError'});
+  }finally{if(reading)p.marketBusy=false;}
+}
+let marketCache=null,marketCacheUntil=0;
+async function marketLedger(key,refresh){
+  if(!cloudLedger())return getCentre();
+  if(!refresh && Date.now()<marketCacheUntil)return marketCache;
+  marketCache=(await cloudCentreRequest(key)).world;
+  marketCacheUntil=Date.now()+7500;
+  return marketCache;
+}
+function recordMarket(world,run){
+  const history=world.market||=( {lantern:false,paid:{},runs:{}} );
+  const runs=history.runs||=( {} );
+  if(runs[run.id])return false;
+  history.lantern=true;runs[run.id]=true;
+  for(const member of run.crew)history.paid[member.key]=(history.paid[member.key]||0)+1200;
+  return true;
+}
+async function saveMarket(run){
+  if(cloudLedger()){marketCache=(await cloudCentreRequest(run.crew[0].key,null,run)).world;marketCacheUntil=Date.now()+7500;return;}
+  const world=structuredClone(getCentre());
+  if(recordMarket(world,run))persistCentre(world);
+}
+function tickMarket(dt){
+  for(const id of marketVotes.keys())if(!nearHarbour(players.get(id),1700))marketVotes.delete(id);
+  const run=market;
+  if(!run || run.phase==='saving')return;
+  if(Date.now()>=run.end || (run.phase!=='done' && run.crew.some(q=>!players.has(q.id)))){
+    market=null;
+    return;
+  }
+  if(run.phase!=='prep')return;
+  if(run.x<2400 && !run.repair && nearHarbour(players.get(run.crew[1].id),run.x,155)){
+    run.x=Math.min(2400,run.x+dt*100);
+    if(run.x>=run.nextStop && run.nextStop<2400){
+      run.x=run.nextStop;run.repair=true;run.nextStop+=460;
+    }
+  }
+  if(run.x>=2400 && run.fish>=2){
+    run.phase='serve';run.reveal=Date.now()+6000;
+  }
+}
+function openingSide(p,m){
+  return Math.abs(p.st.x-m.x)<45 ? 0 : Math.sign(p.st.x-m.x);
+}
+function bossOpening(p,m,w,skill,damage){
+  if(m.def.rank!=='boss' || m.baiting)return damage;
+  if((m.exposedUntil||0)>w.time)return Math.round(damage*1.35);
+  if(!m.cast || !skill || (m.openingReady||0)>w.time)return damage;
+  const side=openingSide(p,m);
+  if(!side || Math.abs(p.st.x-m.x)>770 || Math.abs(p.st.y-m.y)>350)return damage;
+  const ally=m.flank?.cast===m.cast && players.get(m.flank.id);
+  if(ally && ally!==p && ally.st.map===w.id && ally.st.hp>0 && !ally.st.paused &&
+     openingSide(ally,m)===-side && Math.abs(ally.st.x-m.x)<=770 && Math.abs(ally.st.y-m.y)<=350){
+    m.cast=null;
+    m.exposedUntil=w.time+5;
+    m.openingReady=w.time+18;
+    (m.openingCrew||=new Set()).add(ally.id);
+    m.openingCrew.add(p.id);
+    mapBroadcast(w.id,{t:'bossFlanked',map:w.id,name:m.def.name});
+    return Math.round(damage*1.35);
+  }
+  if(!ally || ally!==p){
+    if(m.flank?.cast!==m.cast && mapPlayers(w.id).some(q=>q!==p && q.st.hp>0 && !q.st.paused && Math.abs(q.st.x-m.x)<=770 && Math.abs(q.st.y-m.y)<=350))
+      m.cast.t=Math.min(m.cast.t,Math.max(0,m.cast.a.windup-0.7));
+    m.flank={cast:m.cast,id:p.id};
+  }
+  return damage;
+}
+
+const centreRules=require('./community');
+const centrePath=process.env.GWEN_COMMUNITY_FILE || path.join(__dirname,'gwenstory-community.json');
+let centreWorld;
+function persistCentre(world){
+  fs.mkdirSync(path.dirname(centrePath),{recursive:true});
+  fs.writeFileSync(centrePath+'.tmp',JSON.stringify(world));
+  fs.renameSync(centrePath+'.tmp',centrePath);
+  centreWorld=world;
+}
+function getCentre(){
+  if(!centreWorld){
+    try {
+      const saved=JSON.parse(fs.readFileSync(centrePath,'utf8'));
+      if(saved.version!==1 || !centreRules.validKey(saved.id) || !saved.counts || !saved.donors)throw Error('Invalid centre save');
+      centreWorld=saved;
+    } catch(e){
+      if(e.code!=='ENOENT')throw e;
+      persistCentre(centreRules.fresh(randomUUID().replaceAll('-','')));
+    }
+  }
+  return centreWorld;
+}
+// The account-enabled host shares one ledger across restarts and server instances.
+async function cloudCentreRequest(key,order,marketRun){
+  const url=process.env.SUPABASE_URL.replace(/\/$/,'')+'/rest/v1/gwen_community';
+  const secret=process.env.SUPABASE_SECRET_KEY;
+  const headers={apikey:secret,'Content-Type':'application/json',Prefer:'return=representation'};
+  if(secret.startsWith('eyJ'))headers.Authorization='Bearer '+secret;
+  async function rows(method,query,body){
+    const result=await fetch(url+'?'+query,{method,headers,body:body && JSON.stringify(body),signal:AbortSignal.timeout(10000)});
+    if(result.status===409)return [];
+    if(!result.ok)throw Error('Check the gwen_community database setup.');
+    return result.json();
+  }
+  for(let attempt=0;attempt<6;attempt++){
+    let [row]=await rows('GET','id=eq.1&select=revision,payload');
+    if(!row){
+      [row]=await rows('POST','',{id:1,revision:1,payload:centreRules.fresh(randomUUID().replaceAll('-',''))});
+      if(!row)continue;
+    }
+    const world=row.payload;
+    if(marketRun){
+      if(!recordMarket(world,marketRun))return {world};
+      const saved=await rows('PATCH','id=eq.1&revision=eq.'+row.revision,{revision:row.revision+1,payload:world});
+      if(saved.length)return {world};
+      continue;
+    }
+    if(!order || order.world!==world.id)return {world};
+    const previously=world.donors[key]?.receipts[order.id];
+    const accepted=centreRules.donate(world,key,order);
+    if(accepted && !previously){
+      const saved=await rows('PATCH','id=eq.1&revision=eq.'+row.revision,{revision:row.revision+1,payload:world});
+      if(!saved.length)continue;
+    }
+    return {world,receipt:{id:order.id,accepted},changed:accepted>0&&!previously};
+  }
+  throw Error('Town ledger is busy. Retry the pending receipt.');
+}
+async function communityRequest(p,msg){
+  if(p.st.map!=='partyCottage'||!centreRules.validKey(msg.key))return;
+  try{
+    if(!process.env.GWEN_COMMUNITY_FILE && process.env.SUPABASE_URL && process.env.SUPABASE_SECRET_KEY){
+      if(p.centreBusy)return;
+      p.centreBusy=true;
+      try{
+        const result=await cloudCentreRequest(msg.key,msg.order);
+        if(result.changed)mapBroadcast('partyCottage',{t:'centreChanged'});
+        send(p.socket,{t:'centreState',key:msg.key,...centreRules.summary(result.world,msg.key),receipt:result.receipt});
+      }finally{p.centreBusy=false;}
+      return;
+    }
+    let world=getCentre(), receipt=null;
+    if(msg.order && msg.order.world===world.id){
+      const next=structuredClone(world);
+      const accepted=centreRules.donate(next,msg.key,msg.order);
+      if(accepted && !world.donors[msg.key]?.receipts[msg.order.id]){
+        persistCentre(next);
+        world=next;
+        mapBroadcast('partyCottage',{t:'centreChanged'});
+      }
+      receipt={id:msg.order.id,accepted};
+    }
+    send(p.socket,{t:'centreState',key:msg.key,...centreRules.summary(world,msg.key),receipt});
+  }catch(e){
+    console.warn('Community centre:',e.message);
+    send(p.socket,{t:'centreError',key:msg.key});
   }
 }
 
@@ -1074,7 +1332,7 @@ function warriorTaunt(p) {
   p.tauntReady = now + 10000;
   for (const m of world.monsters) {
     if (m.dead || Math.abs(m.x-p.st.x)>490 || Math.abs(m.y-p.st.y)>220) continue;
-    m.tauntBy=p.id; m.tauntUntil=world.time+5;
+    m.tauntBy=p.id; m.tauntUntil=world.time+5; m.facing=Math.sign(p.st.x-m.x)||m.facing;
   }
 }
 
@@ -1095,8 +1353,56 @@ function tickPoison(m) {
   hitMob(p,{map:game.id,id:m.uid,damage:poison.damage,kb:0},true);
 }
 
+for(const monster of Object.values(MONSTERS)) if(!monster.rank) monster.hp=Math.ceil(monster.hp*1.30);
+let fieldSerial=0;
+function tickFieldHunt(w, occupied) {
+  if(w.field && w.time>=w.field.end) {
+    w.field=null;
+    w.nextField=w.time+rand(60,100);
+  }
+  if(!occupied || w.map.dungeon) return;
+  if(w.field?.route) {
+    const e=w.field, x=e.route[e.killed];
+    const arrivals=mapPlayers(w.id).filter(p=>p.st.hp>0&&!p.st.paused&&Math.abs(p.st.x-x)<=65&&Math.abs(p.st.y-e.floor)<=65);
+    if(arrivals.length) recordFieldStep(w,arrivals.map(p=>p.id));
+    return;
+  }
+  if(w.field) return;
+  if(w.fieldSpecies===undefined) {
+    w.fieldSpecies=[...new Set(w.map.spawns.map(z=>z.monster))].map(id=>MONSTERS[id]).filter(d=>d&&!d.rank&&!d.evtOnly);
+    w.nextField=w.time+rand(25,50);
+  }
+  if(!w.fieldSpecies.length || w.time<w.nextField) return;
+  const roll=Math.random(), targeted=roll<.36;
+  const ground=w.map.platforms.find(pl=>pl.solid);
+  const survey=roll>.70 && ground && ground.w>600;
+  const route=survey?[.22,.78,.5].map(frac=>Math.round(ground.x+ground.w*frac)):null;
+  if(route && Math.random()<.5) route.reverse();
+  const species=w.fieldSpecies[Math.floor(Math.random()*w.fieldSpecies.length)];
+  const level=targeted?species.level:Math.round(w.fieldSpecies.reduce((n,d)=>n+d.level,0)/w.fieldSpecies.length);
+  w.field={id:++fieldSerial,target:targeted?species.id:null,name:survey?'Survey the trail':targeted?'Hunt '+species.name:'Defeat field monsters', route,floor:ground?.y,
+    level,killed:0,total:survey||targeted?3:5,end:w.time+90,contributors:new Set()};
+}
+function fieldStatus(w) {
+  const e=w.field;
+  return e?{id:e.id,name:e.name,checkpoint:e.route?.[e.killed],killed:e.killed,total:e.total,dur:90,t:90-(e.end-w.time)}:null;
+}
+function advanceFieldHunt(w,m) {
+  const e=w.field;
+  if(!e || e.route || w.time>=e.end || m.def.rank || m.summoned || (e.target && e.target!==m.def.id)) return;
+  recordFieldStep(w,m.contributors);
+}
+function recordFieldStep(w,contributors) {
+  const e=w.field;
+  for(const id of contributors) e.contributors.add(id);
+  if(++e.killed<e.total) return;
+  w.field=null;
+  w.nextField=w.time+rand(60,100);
+  for(const p of mapPlayers(w.id)) if(e.contributors.has(p.id) && p.st.hp>0)
+    send(p.socket,{t:'fieldClear',map:w.id,level:e.level});
+}
 let lastTick=Date.now(),snapT=0;
-function worldTick(){const now=Date.now(),dt=Math.min(.1,(now-lastTick)/1000);lastTick=now;snapT+=dt;expireDungeonPasses(now);tickRescues(now);tickTrades(now);tickPartySpaces(dt,snapT>=.075);tickWindlass(dt,snapT>=.075);for(const [id,w] of worlds){const present=mapPlayers(id);game=w;syncParty(w);w.time+=dt;active=present.filter(p=>p.st.hp>0&&!p.st.paused).map(p=>({id:p.id,x:p.st.x,y:p.st.y,w:26,h:60,invuln:Math.max(0,((p.hitUntil||0)-now)/1000),ghost:p.st.ghost?1:0}));w.state=active.length?'playing':'dead';w.player=active[0]||null;w.particles=[];if(present.length||w.respawns.length||w.monsters.some(m=>m.dead||m.hp<m.def.hp))updateMonsters(dt);for(const m of w.monsters){if(m.dead||!(m.chargeT>0))continue;if((m.x<=m.zone.x1+1&&m.chargeDir<0)||(m.x>=m.zone.x2-1&&m.chargeDir>0)){m.chargeT=0;m.vx=0;m.atkCd=Math.max(m.atkCd||0,1.2);}}tickDungeons(w,active,dt,snapT>=.075&&present.length);if(snapT>=.075){if(present.length)mapBroadcast(id,snapshot(w));else w.effects=[];}}if(snapT>=.075)snapT=0;}
+function worldTick(){const now=Date.now(),dt=Math.min(.1,(now-lastTick)/1000);lastTick=now;snapT+=dt;expireDungeonPasses(now);tickRescues(now);tickTrades(now);tickPartySpaces(dt,snapT>=.075);tickWindlass(dt,snapT>=.075);tickMarket(dt);for(const [id,w] of worlds){const present=mapPlayers(id);game=w;syncParty(w);w.time+=dt;active=present.filter(p=>p.st.hp>0&&!p.st.paused).map(p=>({id:p.id,x:p.st.x,y:p.st.y,w:26,h:60,invuln:Math.max(0,((p.hitUntil||0)-now)/1000),ghost:p.st.ghost?1:0}));w.state=active.length?'playing':'dead';w.player=active[0]||null;tickFieldHunt(w,active.length);w.particles=[];if(present.length||w.respawns.length||w.monsters.some(m=>m.dead||m.hp<m.def.hp))updateMonsters(dt);for(const m of w.monsters){if(m.dead||!(m.chargeT>0))continue;if((m.x<=m.zone.x1+1&&m.chargeDir<0)||(m.x>=m.zone.x2-1&&m.chargeDir>0)){m.chargeT=0;m.vx=0;m.atkCd=Math.max(m.atkCd||0,1.2);}}tickDungeons(w,active,dt,snapT>=.075&&present.length);if(snapT>=.075){if(present.length)mapBroadcast(id,snapshot(w));else w.effects=[];}}if(snapT>=.075)snapT=0;}
 
 const worldTimer=setInterval(worldTick,33); worldTimer.unref();
 const heartbeat = setInterval(() => { for (const ws of wss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive=false; ws.ping(); } },30000);
