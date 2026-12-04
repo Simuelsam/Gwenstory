@@ -20096,6 +20096,7 @@ function netHandle(m) {
         r.level = Math.round(+m.level || r.level);
         r.job = String(m.job || r.job);
         if (typeof m.subJob === 'string') r.subJob = m.subJob;
+        r.inspection = m.inspection || null;
         r.look = safeLook(m.look);
         r.weapon = safeWeapon(m.weapon);
       }
@@ -20137,6 +20138,7 @@ function addRemote(p) {
   NET.remotes.set(p.id, {
     remote: true, id: p.id, name: safeName(p.name), level: Math.round(+p.level || 1), job: String(p.job || 'beginner'),
     subJob: typeof p.subJob === 'string' ? p.subJob : '',
+    inspection: p.inspection || null,
     look: safeLook(p.look), weapon: safeWeapon(p.weapon),
     map: st.map || '', x: +st.x || 0, y: +st.y || 0, tx: +st.x || 0, ty: +st.y || 0, facing: st.f === -1 ? -1 : 1,
     st: st.s || 'stand', atk: null, anim: '', hpPct: Number.isFinite(st.hp) ? clamp(st.hp, 0, 100) : 100, guard: !!st.guard, h: 60, t: Math.random() * 5, seen: game.time,
@@ -20148,9 +20150,26 @@ const PARTY_ALLY_MULTIPLIER = 0.4;
 function partyBuffId(job) {
   return SUB_IDS.includes(job) ? CLASSES[job].skills.find(id => SKILLS[id].type === 'buff') : undefined;
 }
+function playerInspection(p) {
+  const d = getDerived(p);
+  const equipment = {};
+  for (const slot of SLOTS) {
+    const id = p.equip[slot];
+    if (id) equipment[slot] = { id, quality: equipmentQuality(p, slot), forged: equippedForge(p, slot) };
+  }
+  return {
+    progress: p.level >= LEVEL_CAP ? 0 : clamp(p.exp / expToNext(p.level), 0, 1),
+    equipment,
+    stats: {
+      ...d.total, maxHp: p.maxHp, maxMp: p.maxMp, minAtk: d.minAtk, maxAtk: d.maxAtk,
+      defence: d.defence, accuracy: d.accuracy, crit: d.critChance * 100,
+    },
+  };
+}
 function netProfile(p) {
   return {fieldTier:fieldWeaponTier(p),level: p.level, job: p.jobId, subJob: p.subJob || '', guardLevel: p.skills.holyGuard || 0,
-    partySkillLevel: p.skills[partyBuffId(p.subJob)] || 0, look: p.drawLook || p.look, weapon: p.equip.weapon || ''};
+    partySkillLevel: p.skills[partyBuffId(p.subJob)] || 0, look: p.drawLook || p.look, weapon: p.equip.weapon || '',
+    inspection: playerInspection(p)};
 }
 function netPresence(p) {
   let s = 'stand';
@@ -25408,6 +25427,100 @@ netHandle=function(msg) {
     get('pedia-status-label').classList.toggle('hidden',!ach);
     checklist.classList.toggle('hidden',tab!=='mon');
     if(input.value.trim().toLowerCase()!==(UI.pedia.query||''))input.value=UI.pedia.query||'';
+  };
+})();
+</script>
+<style>
+  #win-leaderboard { width: min(560px, 94%); left: 22%; top: 48px; }
+  #leaderboard-body { max-height: 62vh; overflow: auto; }
+  .leaderboard-entry { border-top: 1px solid #c9b28d; padding: 7px 0; }
+  .leaderboard-entry summary { cursor: pointer; font-weight: bold; overflow-wrap: anywhere; }
+  .leaderboard-build { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 7px 8px; }
+  .leaderboard-build h4 { margin: 2px 0 5px; }
+  .leaderboard-build dl { margin: 0; }
+  .leaderboard-build dl div { display: flex; justify-content: space-between; gap: 8px; margin: 3px 0; }
+  .leaderboard-build dd { margin: 0; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+</style>
+<script>
+(() => {
+  KEYMAP.leaderboard = ['KeyL'];
+  document.getElementById('game-root').insertAdjacentHTML('beforeend', `
+    <div id="win-leaderboard" class="window hidden">
+      <div class="win-header"><span>Leaderboard <kbd>L</kbd></span><button class="win-close" type="button" aria-label="Close leaderboard">&times;</button></div>
+      <div id="leaderboard-body" class="win-body"></div>
+    </div>`);
+  const panel = document.getElementById('win-leaderboard');
+  const body = document.getElementById('leaderboard-body');
+  panel.querySelector('.win-close').addEventListener('click', () => toggleWindow(panel.id, false));
+  makeDraggable(panel);
+  const controls = document.querySelector('#win-help [data-page="controls"] .keygroup');
+  controls?.insertAdjacentHTML('beforeend', '<div class="krow"><span><kbd>L</kbd> Leaderboard</span><em>Inspect the top five online players.</em></div>');
+
+  const statLabels = {
+    str:'STR', dex:'DEX', int:'INT', luk:'LUK', maxHp:'Max HP', maxMp:'Max MP',
+    minAtk:'Min attack', maxAtk:'Max attack', defence:'Defence', accuracy:'Accuracy', crit:'Crit rate',
+  };
+  const format = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+  const row = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+
+  function renderBuild(inspection) {
+    if (!inspection) return '<p>Equipment and stats are unavailable for this player.</p>';
+    const equipment = SLOTS.map(slot => {
+      const entry = inspection.equipment?.[slot];
+      if (!entry) return row(SLOT_NAMES[slot], 'Empty');
+      const item = Object.hasOwn(ITEMS, entry.id) ? ITEMS[entry.id] : null;
+      const quality = Number.isInteger(entry.quality) && entry.quality !== 100 ? ` (Q${entry.quality})` : '';
+      return row(SLOT_NAMES[slot], escapeHTML(item?.name || 'Unknown item') + quality + (entry.forged === true ? ' · Forged' : ''));
+    }).join('');
+    const stats = Object.entries(statLabels).map(([key, label]) => {
+      const value = inspection.stats?.[key];
+      return row(label, Number.isFinite(value) ? format.format(value) + (key === 'crit' ? '%' : '') : '—');
+    }).join('');
+    return `<div class="leaderboard-build"><section><h4>Equipment</h4><dl>${equipment}</dl></section>
+      <section><h4>Current stats</h4><dl>${stats}</dl></section></div>`;
+  }
+
+  let lastSnapshot = '';
+  function renderLeaderboard() {
+    const p = game.player;
+    const online = NET.joined && NET.state === 'online';
+    const local = { id: 'local', name: p.name, level: p.level, job: p.jobId, subJob: p.subJob, inspection: playerInspection(p) };
+    const players = online ? [local, ...NET.remotes.values()] : [local];
+    const top = players.map(({ id, name, level, job, subJob, inspection }) => ({ id, name, level, job, subJob, inspection }))
+      .sort((a, b) => b.level - a.level || (b.inspection?.progress ?? -1) - (a.inspection?.progress ?? -1) || a.name.localeCompare(b.name))
+      .slice(0, 5);
+    const snapshot = JSON.stringify([online, top]);
+    if (snapshot === lastSnapshot) return;
+    lastSnapshot = snapshot;
+    const opened = new Set([...body.querySelectorAll('details[open]')].map(entry => entry.dataset.player));
+    body.innerHTML = '<p class="small">' + (online ? 'Top five online · Level, then EXP progress' : 'Offline · Your character') + '</p>' +
+      top.map((player, index) => {
+        const job = [player.subJob, player.job].find(id => Object.hasOwn(CLASSES, id));
+        const className = CLASSES[job]?.name || CLASSES.beginner.name;
+        const id = escapeHTML(String(player.id));
+        const open = opened.has(String(player.id)) ? ' open' : '';
+        const rank = online ? `#${index + 1} · ` : '';
+        return `<details class="leaderboard-entry" data-player="${id}"${open}>
+          <summary>${rank}${escapeHTML(player.name)} · Lv. ${player.level} ${escapeHTML(className)}</summary>
+          ${renderBuild(player.inspection)}</details>`;
+      }).join('');
+  }
+
+  let refreshIn = 0;
+  const previousUpdate = update;
+  update = function (dt) {
+    previousUpdate.apply(this, arguments);
+    if (!game.player || game.state === 'title') return;
+    if (!game.dialogue && !CHAT.open && Input.wasPressed('leaderboard')) {
+      toggleWindow(panel.id);
+      refreshIn = 0;
+    }
+    if (panel.classList.contains('hidden')) return;
+    refreshIn -= dt;
+    if (refreshIn <= 0) {
+      refreshIn = 0.5;
+      renderLeaderboard();
+    }
   };
 })();
 </script>

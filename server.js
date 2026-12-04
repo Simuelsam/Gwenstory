@@ -31,7 +31,23 @@ const look = v => {
   }
   return out;
 };
-const profile = m => ({ fieldTier:Math.floor(num(m.fieldTier,0,100,0)), level: Math.round(num(m.level, 1, 999, 1)), job: clean(m.job, 32) || 'beginner', subJob: clean(m.subJob, 32), guardLevel: Math.floor(num(m.guardLevel, 0, 20)), partySkillLevel: Math.floor(num(m.partySkillLevel, 0, 20)), look: look(m.look), weapon: clean(m.weapon, 64) });
+function inspectProfile(value) {
+  if (!value || typeof value !== 'object') return null;
+  const equipment = {};
+  for (const slot of ['weapon', 'hat', 'top', 'bottom', 'shoes', 'gloves', 'accessory', 'necklace', 'band']) {
+    const item = value.equipment?.[slot];
+    if (!item || typeof item !== 'object') continue;
+    const id = clean(item.id, 64);
+    if (id) equipment[slot] = { id, quality: Math.round(num(item.quality, 70, 130, 100)), forged: item.forged === true };
+  }
+  const stats = {};
+  for (const key of ['str', 'dex', 'int', 'luk', 'maxHp', 'maxMp', 'minAtk', 'maxAtk', 'defence', 'accuracy', 'crit']) {
+    const stat = value.stats?.[key];
+    if (typeof stat === 'number' && Number.isFinite(stat)) stats[key] = num(stat, 0, key === 'crit' ? 100 : 1e9);
+  }
+  return { progress: num(value.progress, 0, 1), equipment, stats };
+}
+const profile = m => ({ fieldTier:Math.floor(num(m.fieldTier,0,100,0)), level: Math.round(num(m.level, 1, 999, 1)), job: clean(m.job, 32) || 'beginner', subJob: clean(m.subJob, 32), guardLevel: Math.floor(num(m.guardLevel, 0, 20)), partySkillLevel: Math.floor(num(m.partySkillLevel, 0, 20)), look: look(m.look), weapon: clean(m.weapon, 64), inspection: inspectProfile(m.inspection) });
 const accountAPI = require('./accounts')();
 const BossSignatures = require('./boss-patterns');
 const server = http.createServer((req, res) => {
@@ -162,7 +178,7 @@ wss.on('connection', ws => {
     else if (m.t === 'partyPing') { if (ws.partyTools) placePartyPing(p, m); }
     else if (m.t === 'mapUltimate') { castMapUltimate(p,m); }
     else if (m.t === 'mobAttack') { hitMob(p,m); } else if (m.t === 'prof') {
-      Object.assign(p,profile(m)); broadcast({t:'prof',id:p.id,level:p.level,job:p.job,subJob:p.subJob,look:p.look,weapon:p.weapon},ws); party();
+      Object.assign(p,profile(m)); broadcast({t:'prof',id:p.id,level:p.level,job:p.job,subJob:p.subJob,look:p.look,weapon:p.weapon,inspection:p.inspection},ws); party();
     } else if (m.t === 'chat') {
       const text = clean(m.text); if (text) broadcast({t:'chat',id:p.id,name:p.name,text},ws);
     } else if (m.t === 'emote') {
