@@ -33,9 +33,10 @@ const look = v => {
 };
 const profile = m => ({ fieldTier:Math.floor(num(m.fieldTier,0,100,0)), level: Math.round(num(m.level, 1, 999, 1)), job: clean(m.job, 32) || 'beginner', subJob: clean(m.subJob, 32), guardLevel: Math.floor(num(m.guardLevel, 0, 20)), partySkillLevel: Math.floor(num(m.partySkillLevel, 0, 20)), look: look(m.look), weapon: clean(m.weapon, 64) });
 const accountAPI = require('./accounts')();
+const BossSignatures = require('./boss-patterns');
 const server = http.createServer((req, res) => {
-  if(req.method==='GET' && req.url==='/community.js'){
-    fs.readFile(path.join(__dirname,'community.js'),(err,data)=>{
+  if(req.method==='GET' && ['/community.js','/boss-patterns.js'].includes(req.url)){
+    fs.readFile(path.join(__dirname,req.url.slice(1)),(err,data)=>{
       res.writeHead(err?500:200,{'Content-Type':'application/javascript; charset=utf-8','Cache-Control':'no-store'}).end(err?'':data);
     });return;
   }
@@ -318,7 +319,7 @@ function bossThink(m, dt) {
   if (!p || game.state !== 'playing' || game.dialogue || game.transition || m.spawnTimer > 0) return;
   if (m.cast) {
     m.cast.t += dt;
-    if (m.cast.t >= m.cast.a.windup) { const a = m.cast.a; m.cast = null; bossExecute(m, a); }
+    if (m.cast.t >= m.cast.a.windup) { const cast = m.cast; m.cast = null; bossExecute(m, cast.a, cast); }
     return;
   }
   if (m.chargeT > 0) return;
@@ -331,7 +332,7 @@ function bossThink(m, dt) {
       if (d.attacks.some(a => a.type === 'slam')) addLog('Tip: when the ground glows red, JUMP to dodge the shockwave!', 'info');
     }
   }
-  if (m.atkCd == null) m.atkCd = 2.2;
+  if (m.atkCd == null) m.atkCd = 1.75;
   m.atkCd -= dt;
   if (!m.enraged && m.hp < d.hp * 0.5) {
     m.enraged = true;
@@ -341,11 +342,11 @@ function bossThink(m, dt) {
     GameAudio.play('bossWarn');
   }
   if (m.atkCd > 0) return;
-  m.atkIdx = ((m.atkIdx == null ? -1 : m.atkIdx) + 1) % d.attacks.length;
+  do { m.atkIdx = ((m.atkIdx ?? -1) + 1) % d.attacks.length; } while (d.attacks[m.atkIdx].followup);
   const a = d.attacks[m.atkIdx];
   m.atkCd = a.every * (m.enraged ? 0.65 : 1) * rand(0.85, 1.15);
   if (a.type === 'summon' && countSummons(m) >= (a.max || 4)) { m.atkCd = 1; return; }
-  m.cast = { a, t: 0, dir: Math.sign(p.x - m.x) || 1 };
+  startBossCast(m, a, p);
   m.facing = m.cast.dir;
   GameAudio.play('bossWarn');
 }
@@ -357,7 +358,7 @@ function bossThink(m, dt) {
   if (!p || game.state !== 'playing' || game.dialogue || game.transition || m.spawnTimer > 0) return;
   if (m.cast) {
     m.cast.t += dt;
-    if (m.cast.t >= m.cast.a.windup) { const a = m.cast.a; m.cast = null; bossExecute(m, a); }
+    if (m.cast.t >= m.cast.a.windup) { const cast = m.cast; m.cast = null; bossExecute(m, cast.a, cast); }
     return;
   }
   if (m.chargeT > 0) return;
@@ -370,7 +371,7 @@ function bossThink(m, dt) {
       if (d.attacks.some(a => a.type === 'slam')) addLog('Tip: when the ground glows red, JUMP to dodge the shockwave!', 'info');
     }
   }
-  if (m.atkCd == null) m.atkCd = 2.2;
+  if (m.atkCd == null) m.atkCd = 1.75;
   m.atkCd -= dt;
   if (!m.enraged && m.hp < d.hp * 0.5) {
     m.enraged = true;
@@ -380,11 +381,11 @@ function bossThink(m, dt) {
     GameAudio.play('bossWarn');
   }
   if (m.atkCd > 0) return;
-  m.atkIdx = ((m.atkIdx == null ? -1 : m.atkIdx) + 1) % d.attacks.length;
+  do { m.atkIdx = ((m.atkIdx ?? -1) + 1) % d.attacks.length; } while (d.attacks[m.atkIdx].followup);
   const a = d.attacks[m.atkIdx];
   m.atkCd = a.every * (m.enraged ? 0.65 : 1) * rand(0.85, 1.15);
   if (a.type === 'summon' && countSummons(m) >= (a.max || 4)) { m.atkCd = 1; return; }
-  m.cast = { a, t: 0, dir: Math.sign(p.x - m.x) || 1 };
+  startBossCast(m, a, p);
   m.facing = m.cast.dir;
   GameAudio.play('bossWarn');
 }
@@ -401,7 +402,7 @@ function baseBossThink(m, dt) {
   if (!p || game.state !== 'playing' || game.dialogue || game.transition || m.spawnTimer > 0) return;
   if (m.cast) {
     m.cast.t += dt;
-    if (m.cast.t >= m.cast.a.windup) { const a = m.cast.a; m.cast = null; bossExecute(m, a); }
+    if (m.cast.t >= m.cast.a.windup) { const cast = m.cast; m.cast = null; bossExecute(m, cast.a, cast); }
     return;
   }
   if (m.chargeT > 0) return;
@@ -414,7 +415,7 @@ function baseBossThink(m, dt) {
       if (d.attacks.some(a => a.type === 'slam')) addLog('Tip: when the ground glows red, JUMP to dodge the shockwave!', 'info');
     }
   }
-  if (m.atkCd == null) m.atkCd = 2.2;
+  if (m.atkCd == null) m.atkCd = 1.75;
   m.atkCd -= dt;
   if (!m.enraged && m.hp < d.hp * 0.5) {
     m.enraged = true;
@@ -424,19 +425,31 @@ function baseBossThink(m, dt) {
     GameAudio.play('bossWarn');
   }
   if (m.atkCd > 0) return;
-  m.atkIdx = ((m.atkIdx == null ? -1 : m.atkIdx) + 1) % d.attacks.length;
+  do { m.atkIdx = ((m.atkIdx ?? -1) + 1) % d.attacks.length; } while (d.attacks[m.atkIdx].followup);
   const a = d.attacks[m.atkIdx];
   m.atkCd = a.every * (m.enraged ? 0.65 : 1) * rand(0.85, 1.15);
   if (a.type === 'summon' && countSummons(m) >= (a.max || 4)) { m.atkCd = 1; return; }
-  m.cast = { a, t: 0, dir: Math.sign(p.x - m.x) || 1 };
+  startBossCast(m, a, p);
   m.facing = m.cast.dir;
   GameAudio.play('bossWarn');
 }
-function bossExecute(m, a) {
+function startBossCast(m, a, target) {
+  m.cast = {
+    a, t: 0, dir: Math.sign(target.x - m.x) || 1,
+    originX: m.x,
+    targetX: target.x,
+  };
+}
+
+function bossExecute(m, a, cast) {
   if (Object.hasOwn(BOSS_PATTERNS, a.type)) {
-    const zones = bossPatternZones(m, a);
+    const zones = bossPatternZones(m, a, cast);
     bossPatternImpact(a, zones);
     for (const player of active) if (bossPatternHits(player, zones)) hurt(player, a.dmg, m.x);
+    if(a.follow && (m.enraged || a.type==='timeEcho')){
+      const next=m.def.attacks.find(attack=>attack.type===a.follow);
+      if(next)m.cast={...cast,a:next,t:0,dir:a.follow==='reverseSweep'?-cast.dir:cast.dir};
+    }
     return;
   }
   const p = game.player, d = m.def;
@@ -497,7 +510,7 @@ function spawnMonster(zone,initial){const m=baseSpawn(zone,initial);m.uid=nextMo
 function bossThink(m,dt){if(m.baiting)return;baseBossThink(m,dt);const p=game.player,d=m.def;if(!d.rank||m.dead)return;const fighting=game.time-(m.lastHit??-99)<10;const near=!!p&&bossNear(m,p);if(!near&&!fighting){m.leashT=(m.leashT||0)+dt;if(m.leashT>6&&m.hp<d.hp){m.hp=Math.min(d.hp,m.hp+d.hp*.05*dt);if(m.hp>=d.hp){m.enraged=false;m.announced=false;m.reachT=0;m.contributors.clear();}}}else m.leashT=0;if(!p||!fighting){m.reachT=0;return;}const above=m.zone.y-p.y>110,outside=p.x<m.zone.x1-50||p.x>m.zone.x2+50;m.reachT=!near||above||outside?(m.reachT||0)+dt:Math.max(0,(m.reachT||0)-dt*2);m.reachCd=Math.max(0,(m.reachCd||0)-dt);if(m.reachT>2.5&&m.reachCd<=0&&!m.cast){m.reachCd=m.enraged?2.6:3.6;const dmg=Math.round(Math.max(d.damage,...(d.attacks||[]).map(a=>a.dmg||0))*.8);for(let i=-1;i<=1;i++){const x=clamp(p.x+i*70+rand(-15,15),30,game.map.width-30),floor=findFloorBelow(x,p.y-10);game.enemyShots.push({x,y:floor-640-rand(0,120),vx:0,vy:560,r:15,dmg,color:'#ff4d6d',life:4,t:0,floor,rain:true});}}}
 function updateEnemyShots(dt){for(const s of game.enemyShots){s.t+=dt;s.life-=dt;s.x+=s.vx*dt;s.y+=s.vy*dt;if(s.rain&&s.y>=s.floor){s.dead=true;game.effects.push({type:'impact',x:s.x,y:s.floor-6,t:0,dur:.25,crit:true});for(const p of active)if(Math.abs(p.x-s.x)<s.r+22&&Math.abs(p.y-s.floor)<40)hurt(p,s.dmg,s.x);continue;}for(const p of active){const b=playerBox(p);if(s.x>b.x1-s.r&&s.x<b.x2+s.r&&s.y>b.y1-s.r&&s.y<b.y2+s.r*.3&&hurt(p,s.dmg,s.x)){s.dead=true;break;}}if(s.life<=0)s.dead=true;}game.enemyShots=game.enemyShots.filter(s=>!s.dead);}
 function getWorld(id){if(!Object.hasOwn(MAPS,id))return null;if(worlds.has(id))return worlds.get(id);const w={id,map:MAPS[id],monsters:[],respawns:[],enemyShots:[],effects:[],particles:[],time:0,party:1,state:'playing',player:null};worlds.set(id,w);game=w;const split=w.map.id==="skyDungeon2"&&mapPlayers(id).some(p=>p.dungeonRun?.challenge);for(const z of split?[]:w.map.spawns)for(let i=0;i<z.count;i++)w.monsters.push(spawnMonster(z,true));return w;}
-function wireMob(m){return {id:m.uid,kind:m.def.id,zone:m.zone,x:m.x,y:m.y,vx:m.vx,vy:m.vy,facing:m.facing,hp:m.hp,party:m.party,dead:m.dead,deathTimer:m.deathTimer,spawnTimer:m.spawnTimer,animTime:m.animTime,squash:m.squash,hurtTimer:m.hurtTimer,hpBarTimer:m.hpBarTimer,onGround:m.onGround,enraged:!!m.enraged,cast:m.cast?{index:m.def.attacks.indexOf(m.cast.a),t:m.cast.t,dir:m.cast.dir}:null,chargeT:m.chargeT||0,exposed:Math.max(0,(m.exposedUntil||0)-game.time),flank:m.cast&&m.flank?.cast===m.cast?m.flank.id:null,flankReady:m.def.rank==='boss'&&!m.baiting&&(m.openingReady||0)<=game.time && m.party>1,summoned:!!m.summoned,summoner:m.summoner?.uid||0};}
+function wireMob(m){return {id:m.uid,kind:m.def.id,zone:m.zone,x:m.x,y:m.y,vx:m.vx,vy:m.vy,facing:m.facing,hp:m.hp,party:m.party,dead:m.dead,deathTimer:m.deathTimer,spawnTimer:m.spawnTimer,animTime:m.animTime,squash:m.squash,hurtTimer:m.hurtTimer,hpBarTimer:m.hpBarTimer,onGround:m.onGround,enraged:!!m.enraged,cast:m.cast?{index:m.def.attacks.indexOf(m.cast.a),t:m.cast.t,dir:m.cast.dir,originX:m.cast.originX,targetX:m.cast.targetX}:null,chargeT:m.chargeT||0,exposed:Math.max(0,(m.exposedUntil||0)-game.time),flank:m.cast&&m.flank?.cast===m.cast?m.flank.id:null,flankReady:m.def.rank==='boss'&&!m.baiting&&(m.openingReady||0)<=game.time && m.party>1,summoned:!!m.summoned,summoner:m.summoner?.uid||0};}
 function snapshot(w){return {t:'world',map:w.id,field:fieldStatus(w),party:w.party,mobs:w.monsters.map(wireMob),shots:w.enemyShots.map(s=>({x:s.x,y:s.y,vx:s.vx,vy:s.vy,r:s.r,color:s.color,life:s.life,t:s.t,floor:s.floor,rain:s.rain})),effects:w.effects.splice(0)};}
 function syncParty(w){const n=Math.max(1,mapPlayers(w.id).length);if(w.party!==n){w.party=n;for(const m of w.monsters)scaleMonster(m,n);}}
 function fieldHit(m, level, weaponTier, crit, damage, attacker, now) {
@@ -888,7 +901,10 @@ let market=null;
 const harbour='harbourCity';
 const nearHarbour=(p,x,range=185)=>p?.st.map===harbour && p.st.hp>0 && Math.abs(p.st.x-x)<=range && Math.abs(p.st.y-980)<=125;
 const cloudLedger=()=>!process.env.GWEN_COMMUNITY_FILE && process.env.SUPABASE_URL && process.env.SUPABASE_SECRET_KEY;
-const marketUnlocked=world=>centreRules.rooms.slice(0,2).every(room=>centreRules.complete(world.counts,room));
+function marketUnlocked(world) {
+  const goals=centreRules.targets(world);
+  return centreRules.rooms.slice(0,2).every(room=>centreRules.complete(world.counts,room,goals));
+}
 function marketView(p,key,world){
   const run=market;
   const role=run?.crew.find(q=>q.id===p.id && q.key===key);
@@ -1019,7 +1035,7 @@ function bossOpening(p,m,w,skill,damage){
   }
   if(!ally || ally!==p){
     if(m.flank?.cast!==m.cast && mapPlayers(w.id).some(q=>q!==p && q.st.hp>0 && !q.st.paused && Math.abs(q.st.x-m.x)<=770 && Math.abs(q.st.y-m.y)<=350))
-      m.cast.t=Math.min(m.cast.t,Math.max(0,m.cast.a.windup-0.7));
+      m.cast.t=Math.min(m.cast.t,Math.max(0,m.cast.t-.10,m.cast.a.windup-.42));
     m.flank={cast:m.cast,id:p.id};
   }
   return damage;
@@ -1228,7 +1244,7 @@ function tickWardenBait(w,progress,active,dt){
     const target=alive.find(p=>p.id!==s.last);
     if(!target)return;
     s.target=target.id;s.last=target.id;s.pillar=m.x>=1225?900:1550;
-    s.phase='windup';s.left=3.8;
+    s.phase='windup';s.left=2.85;
     m.baiting=true;m.cast=null;m.chargeT=0;m.vx=0;m.hurtTimer=.2;
     return;
   }
@@ -1253,10 +1269,15 @@ function tickWardenBait(w,progress,active,dt){
 }
 // Keep the rotation and hit zones identical in the local game and LAN server.
 const BOSS_PATTERNS = {
+  quickSweep: { label: 'Quick Sweep: jump or move behind the boss.', cue: 'QUICK SWEEP · JUMP', windup: .62, every: 4.6, color: '#ff824c' },
+  reverseSweep: { label: 'Reverse Sweep: jump again or switch sides.', cue: 'REVERSE SWEEP', windup: .7, color: '#ffae54' },
+  skybrand: { label: 'Skybrand: step out of the marked column.', cue: 'SKYBRAND · MOVE', windup: .76, every: 5.1, color: '#ed75c9' },
   groundBreak: { label: 'Ground Break: jump over the glowing floor.', cue: 'JUMP', windup: 1.2, every: 4.4, color: '#ff865d' },
   risingPillars: { label: 'Rising Pillars: leave the marked column.', cue: 'MOVE OUT', windup: 1.35, every: 4.8, color: '#ff78bc' },
   closingWalls: { label: 'Closing Walls: step into the gap or outside both walls.', cue: 'FIND THE GAP', windup: 1.45, every: 5, color: '#ffc46f' },
 };
+
+Object.assign(BOSS_PATTERNS,BossSignatures.patterns);
 
 function addBossPatterns(monsters) {
   for (const boss of Object.values(monsters)) {
@@ -1274,9 +1295,21 @@ function addBossPatterns(monsters) {
   }
 }
 
-function bossPatternZones(m, a) {
+function bossPatternZones(m, a, cast = m.cast) {
   const x = m.netX ?? m.x;
   const floor = m.zone.y;
+  if (a.type === 'quickSweep' || a.type === 'reverseSweep') {
+    const origin = cast?.originX ?? x;
+    const dir = cast?.dir || m.facing || 1;
+    return [{ x: dir > 0 ? origin : origin - 360, y: floor - 56, w: 360, h: 64 }];
+  }
+  if (a.type === 'skybrand') {
+    const target = cast?.targetX ?? x;
+    const width = m.enraged ? 180 : 144;
+    return [{ x: target - width / 2, y: Math.min(floor, m.y) - 390, w: width, h: 398 + Math.max(0, floor - m.y) }];
+  }
+  const signature=BossSignatures.zones(m,a.type,cast);
+  if(signature)return signature;
   if (a.type === 'groundBreak') return [{ x: x - 275, y: floor - 32, w: 550, h: 40 }];
   if (a.type === 'risingPillars') return [{ x: x - 110, y: floor - 350, w: 220, h: 358 }];
   return [
@@ -1318,10 +1351,16 @@ for (const boss of Object.values(MONSTERS)) {
     if (!boss.rank) continue;
     const late = boss.level > 30;
     const power = late ? 1.4 : 1.06;
-    boss.hp = Math.round(boss.hp * (late ? 1.5 : 1.12));
-    boss.damage = Math.round(boss.damage * power);
-    boss.attacks = (boss.attacks || []).map(attack => ({...attack,
-      ...(attack.dmg == null ? {} : {dmg:Math.round(attack.dmg * power)}),
+    boss.hp = Math.round(Math.round(boss.hp * (late ? 1.5 : 1.12)) * .8);
+    const baselineDamage = Math.max(1,boss.damage||0,...(boss.attacks||[]).map(attack=>attack.dmg||0));
+    boss.damage = Math.round(Math.round(boss.damage * power) * 1.25);
+    const {moves,echoes}=BossSignatures.attacks(boss,BOSS_PATTERNS,baselineDamage);
+    boss.attacks=[...(boss.attacks||[])];
+    boss.attacks.splice(1,0,moves[0]);
+    boss.attacks.splice(Math.min(4,boss.attacks.length),0,moves[1]);
+    boss.attacks.push(...echoes);
+    boss.attacks = boss.attacks.map(attack => BossSignatures.hasten({...attack,
+      ...(attack.dmg == null ? {} : {dmg:Math.round(Math.round(attack.dmg * power) * 1.25)}),
       ...(attack.every == null ? {} : {every:attack.every * (late ? .78 : .91)}),
     }));
   }

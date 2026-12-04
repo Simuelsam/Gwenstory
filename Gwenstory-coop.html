@@ -90,6 +90,7 @@ kbd {
   position: absolute; left: 10px; bottom: 84px; width: 470px;
   pointer-events: none; display: flex; flex-direction: column; gap: 2px;
 }
+#chat-speech, #chat-system { display: flex; flex-direction: column; gap: 2px; }
 .log-line {
   font-size: 13px; color: #fff; padding: 2px 8px; border-radius: 6px;
   background: rgba(15, 20, 40, 0.55); width: fit-content; max-width: 100%;
@@ -100,6 +101,9 @@ kbd {
 .log-line.warn { color: #ffb0b0; }
 .log-line.info { color: #bfe6ff; }
 .log-line.fade { opacity: 0; }
+.log-line.speech { background: rgba(15, 20, 40, 0.84); overflow-wrap: anywhere; transition-duration: 0.45s; }
+.log-line.speech b { color: #a9ddff; }
+.log-line.speech.npc b { color: #b6f0a0; }
 
 /* ---------- HUD ---------- */
 #hud {
@@ -818,7 +822,10 @@ window.addEventListener('error', function (e) {
     <div id="map-banner"><div class="banner-region"></div><div class="banner-name"></div></div>
 
     <!-- System / chat log -->
-    <div id="chat-log"></div>
+    <div id="chat-log">
+      <div id="chat-speech" aria-hidden="true"></div>
+      <div id="chat-system"></div>
+    </div>
 
     <!-- Skill hotbar -->
     <div id="skillbar" title="Skill keys: learn skills in the Skills window (K)">
@@ -5265,7 +5272,10 @@ function drawHouse(ctx, d, T, t) {
     }
     ctx.strokeStyle = shade(d.awning, -0.3); ctx.lineWidth = 1.5; ctx.strokeRect(ax, ayy - 1, aw, 2);
   }
-  if (d.sign) {
+}
+
+function drawHouseSign(ctx, d) {
+    const x=d.x, h=d.h||150, top=d.y-h, trim=d.trim||'#8a5a35';
     ctx.font = 'bold 15px "Trebuchet MS", sans-serif';
     const label = (d.icon ? d.icon + ' ' : '') + d.sign;
     const tw = ctx.measureText(label).width + 26, sy = top + h * 0.38 - 36;
@@ -5273,7 +5283,6 @@ function drawHouse(ctx, d, T, t) {
     roundRectPath(ctx, x - tw / 2, sy, tw, 28, 7); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#5c3a20'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(label, x, sy + 15);
-  }
 }
 
 function drawWindow(ctx, cx, cy, w, h, trim, box) {
@@ -7577,11 +7586,15 @@ function render() {
 
   // Back props (houses, trees, signs…) — see DECOR_DRAW in sprites.js
   const flags = game.player ? game.player.flags : {};
+  const signs = [];
   for (const d of game.decor.back) {
     if (d.type === 'flower') continue;
     if ((d.hideIf && flags[d.hideIf]) || (d.showIf && !flags[d.showIf])) continue;
     const reach = d.type === 'house' ? 200 : d.type === 'bunting' ? (d.x2 - d.x) : 0;
     if (d.x + reach < x0 || d.x - 200 > x1) continue;
+    const foreground = (d.type === 'sign' && d.text) || d.type === 'bountyBoard';
+    if (foreground || (d.type === 'house' && d.sign)) signs.push(d);
+    if (foreground) continue;
     const fn = DECOR_DRAW[d.type];
     if (fn) fn(ctx, d, map.theme, t);
   }
@@ -7615,12 +7628,15 @@ function render() {
     else if (b.kind === 'gull') drawGull(ctx, b, t);
     else drawButterfly(ctx, b, t);
   }
-  renderPrompts(ctx, t);
-
   renderEffects(ctx);
   renderParticles(ctx);
   renderEnemyShots(ctx, t);
   for (const m of game.monsters) if (!m.dead && m.cast && visible(m)) renderBossWarning(ctx, m);
+  for (const sign of signs) {
+    if (sign.type === 'house') drawHouseSign(ctx, sign);
+    else DECOR_DRAW[sign.type](ctx, sign, map.theme, t);
+  }
+  renderPrompts(ctx, t);
   renderTexts(ctx);
   if (game.debug) renderDebug(ctx);
   ctx.restore();
@@ -7969,7 +7985,7 @@ function renderDebug(ctx) {
 const UI = { hudCache: '', statsCache: '', scale: 1 };
 
 function addLog(text, type) {
-  const log = document.getElementById('chat-log');
+  const log = document.getElementById('chat-system');
   const line = document.createElement('div');
   line.className = 'log-line ' + (type || '');
   line.textContent = text;
@@ -12929,7 +12945,7 @@ function bossThink(m, dt) {
   if (!p || game.state !== 'playing' || game.dialogue || game.transition || m.spawnTimer > 0) return;
   if (m.cast) {
     m.cast.t += dt;
-    if (m.cast.t >= m.cast.a.windup) { const a = m.cast.a; m.cast = null; bossExecute(m, a); }
+    if (m.cast.t >= m.cast.a.windup) { const cast = m.cast; m.cast = null; bossExecute(m, cast.a, cast); }
     return;
   }
   if (m.chargeT > 0) return;
@@ -12942,7 +12958,7 @@ function bossThink(m, dt) {
       if (d.attacks.some(a => a.type === 'slam')) addLog('Tip: when the ground glows red, JUMP to dodge the shockwave!', 'info');
     }
   }
-  if (m.atkCd == null) m.atkCd = 2.2;
+  if (m.atkCd == null) m.atkCd = 1.75;
   m.atkCd -= dt;
   if (!m.enraged && m.hp < d.hp * 0.5) {
     m.enraged = true;
@@ -12952,21 +12968,33 @@ function bossThink(m, dt) {
     GameAudio.play('bossWarn');
   }
   if (m.atkCd > 0) return;
-  m.atkIdx = ((m.atkIdx == null ? -1 : m.atkIdx) + 1) % d.attacks.length;
+  do { m.atkIdx = ((m.atkIdx ?? -1) + 1) % d.attacks.length; } while (d.attacks[m.atkIdx].followup);
   const a = d.attacks[m.atkIdx];
   m.atkCd = a.every * (m.enraged ? 0.65 : 1) * rand(0.85, 1.15);
   if (a.type === 'summon' && countSummons(m) >= (a.max || 4)) { m.atkCd = 1; return; }
-  m.cast = { a, t: 0, dir: Math.sign(p.x - m.x) || 1 };
+  startBossCast(m, a, p);
   m.facing = m.cast.dir;
   GameAudio.play('bossWarn');
 }
 
-function bossExecute(m, a) {
+function startBossCast(m, a, target) {
+  m.cast = {
+    a, t: 0, dir: Math.sign(target.x - m.x) || 1,
+    originX: m.x,
+    targetX: target.x,
+  };
+}
+
+function bossExecute(m, a, cast) {
   if (Object.hasOwn(BOSS_PATTERNS, a.type)) {
-    const zones = bossPatternZones(m, a);
+    const zones = bossPatternZones(m, a, cast);
     bossPatternImpact(a, zones);
     GameAudio.play("bossSlam");
     if (bossPatternHits(game.player, zones)) hurtPlayer(a.dmg, m.x, m.def);
+    if(a.follow && (m.enraged || a.type==='timeEcho')){
+      const next=m.def.attacks.find(attack=>attack.type===a.follow);
+      if(next)m.cast={...cast,a:next,t:0,dir:a.follow==='reverseSweep'?-cast.dir:cast.dir};
+    }
     return;
   }
   const p = game.player, d = m.def;
@@ -14301,6 +14329,14 @@ function repairSave(raw) {
   d.name = String(d.name || 'Adventurer').slice(0, 35);
   d.level = clamp(Math.floor(+d.level || 1), 1, LEVEL_CAP);
   d.exp = Math.max(0, Math.floor(+d.exp || 0));
+  if(d.flags?.timedLevelCurve){
+    if(d.level<70){
+      const prior=d.level<60?FAST_PACING_XP[d.level]:
+        Math.round(13500*Math.pow(2*rewardCurve(70)/13500,(d.level-60)/10));
+      d.exp=Math.round(d.exp*expToNext(d.level)/prior);
+    }
+    delete d.flags.timedLevelCurve;
+  }
   if (d.level >= LEVEL_CAP) d.exp = 0; else d.exp = Math.min(d.exp, expToNext(d.level) - 1);
   d.gold = Math.max(0, Math.floor(+d.gold || 0));
   d.ap = Math.max(0, Math.floor(+d.ap || 0));
@@ -18583,9 +18619,29 @@ const CHAT = { hist: [], open: false, npcT: 25, sent: [], sentIdx: -1 };
 const CHAT_MAX = 200;
 function chatTime() { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
 function chatPush(type, text, who) {
-  CHAT.hist.push({ type, text: String(text), who: who || '', time: chatTime() });
+  const message = { type, text: String(text), who: who || '', time: chatTime() };
+  CHAT.hist.push(message);
   if (CHAT.hist.length > CHAT_MAX) CHAT.hist.shift();
-  if (CHAT.open) renderChatLine(CHAT.hist[CHAT.hist.length - 1]);
+  if (CHAT.open) renderChatLine(message);
+  if (game.state !== 'title' && (type === 'me' || type === 'player' || type === 'npc')) showChatSpeech(message);
+}
+function showChatSpeech(message) {
+  const box = document.getElementById('chat-speech');
+  const line = document.createElement('div');
+  line.className = 'log-line speech ' + message.type;
+  appendChatText(line, message);
+  box.appendChild(line);
+  while (box.children.length > 5) box.firstChild.remove();
+  setTimeout(() => line.classList.add('fade'), 5000);
+  setTimeout(() => line.remove(), 5450);
+}
+function appendChatText(line, message) {
+  if (message.who) {
+    const name = document.createElement('b');
+    name.textContent = message.who + ': ';
+    line.appendChild(name);
+  }
+  line.appendChild(document.createTextNode(message.text));
 }
 function renderChatLine(e) {
   const box = document.getElementById('gs-chat-hist');
@@ -18594,8 +18650,7 @@ function renderChatLine(e) {
   line.className = 'gc-line gc-' + e.type;
   const t = document.createElement('span'); t.className = 'gc-time'; t.textContent = e.time + ' ';
   line.appendChild(t);
-  if (e.who) { const w = document.createElement('b'); w.textContent = e.who + ': '; line.appendChild(w); }
-  line.appendChild(document.createTextNode(e.text));
+  appendChatText(line, e);
   const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
   box.appendChild(line);
   while (box.children.length > CHAT_MAX) box.removeChild(box.firstChild);
@@ -18708,7 +18763,7 @@ function chatCommand(args, raw) {
   if (EMOTES[cmd]) { say(p, EMOTES[cmd], 2.5); chatPush('action', `${p.name} ${cmd === 'duck' ? 'does a little duck waddle' : cmd + 's'}. ${EMOTES[cmd]}`); return; }
   switch (cmd) {
     case 'help': chatPush('sys', 'Commands: /help, /clear, /where, /time, /roll, /quests · Emotes: ' + Object.keys(EMOTES).map(k => '/' + k).join(' ')); break;
-    case 'clear': CHAT.hist = []; renderChatAll(); break;
+    case 'clear': CHAT.hist = []; document.getElementById('chat-speech').replaceChildren(); renderChatAll(); break;
     case 'where': chatPush('sys', `You are in ${game.map.name} (${game.map.levelRange}).`); break;
     case 'time': { const di = dayInfo(); chatPush('sys', `In-game time: ${di.night > 0.5 ? 'night' : 'day'} · Real time: ${chatTime()}`); break; }
     case 'roll': { const n = randInt(1, 100); chatPush('action', `${p.name} rolls a ${n} (1–100).`); say(p, `🎲 ${n}`, 2.5); break; }
@@ -20310,7 +20365,7 @@ if (NET_CAN) netConnect();
     Object.assign(m,v);m.uid=v.id;m.def=base.rank?(m.def.baseDef===base&&m.def.party===v.party?m.def:scaledBossDef(base,v.party||1)):base;
     m.netX=v.x;m.netY=v.y;
     if(Number.isFinite(oldX)&&Math.hypot(oldX-v.x,oldY-v.y)<160&&!v.dead){m.x=oldX;m.y=oldY;}
-    if(v.cast){const a=m.def.attacks&&m.def.attacks[v.cast.index];m.cast=a?{a,t:v.cast.t,dir:v.cast.dir}:null;}else m.cast=null;
+    if(v.cast){const a=m.def.attacks&&m.def.attacks[v.cast.index];m.cast=a?{a,t:v.cast.t,dir:v.cast.dir,originX:v.cast.originX,targetX:v.cast.targetX}:null;}else m.cast=null;
     return m;
   }
   const oldNetHandle=netHandle;
@@ -22786,8 +22841,8 @@ Object.assign(MAPS.skyDungeon2,{platforms:[...MAPS.skyDungeon2.platforms,...spli
     ['alden','Alden','Wind-up repairer','toylandTown',340,'Bring me a toy you think is beyond repair. I like hearing where it came from.'],
     ['chloe','Chloe','Toy exchange keeper','toylandTown',1500,'A toy should end up with someone who wants to play with it. We can fix almost everything else.'],
     ['ellson','Ellson','Clockwork inspector','clocktowerGears',990,'Gear teeth wear in patterns. When I find a clean break, I know to look for something that jammed.'],
-    ['tyler','Tyler','Canopy path keeper','lanternbough',400,'People can get around these paths. The little creatures have a harder climb.'],
-    ['tianYi','Tian Yi','Terrace gardener','dewveil',1080,'The seedlings do better where visitors can stop to water them. Up another ledge is too far for most people.'],
+    ['tyler','Jeff','Canopy path keeper','lanternbough',400,'People can get around these paths. The little creatures have a harder climb.'],
+    ['tianYi','Claudia','Terrace gardener','dewveil',1080,'The seedlings do better where visitors can stop to water them. Up another ledge is too far for most people.'],
     ['yeeShuen','Yee Shuen','Keeper of the seed archive','starleaf',1080,'Take only the seeds that have already fallen. The birds leave the rest for a reason.'],
   ];
   for (const [id,name,role,map,x,text] of newNpcData) {
@@ -22837,21 +22892,21 @@ Object.assign(MAPS.skyDungeon2,{platforms:[...MAPS.skyDungeon2.platforms,...spli
     {items:[{id:'clockworkPrism',qty:1}]});
   chapter('smallFeet01',canopy,1,'The Lowest Rung',60,'tyler','tianYi','Lanternbough & Dewveil Terraces',[],
     [survey('dewveil','three places for ground-level planters',[365,920,1760])],215000,44000,
-    'The flowers are all in the canopy now. Look for sunny spots at ground level and show Tian Yi where smaller visitors can reach them.',
-    'The lowest terrace gets enough sun after lunch. Tian Yi plans a garden that ducks and children can reach from the path.',lanternGate);
+    'The flowers are all in the canopy now. Look for sunny spots at ground level and show Claudia where smaller visitors can reach them.',
+    'The lowest terrace gets enough sun after lunch. Claudia plans a garden that ducks and children can reach from the path.',lanternGate);
   QUESTS.smallFeet01.visible=lantern;
   chapter('smallFeet02',canopy,2,'A Path With Water',64,'tianYi','tyler','Dewveil Terraces',['smallFeet01'],
     [{type:'kill',monster:'dewWisp',count:10},survey('dewveil','two rainwater jars',[610,1560])],320000,63000,
     'The soil dries out before noon. Find the old rainwater jars and clear the wisps gathering around the water.',
-    'Tyler sets the jars near the planters so visitors can water the beds when they pass.',lanternGate);
+    'Jeff sets the jars near the planters so visitors can water the beds when they pass.',lanternGate);
   chapter('smallFeet03',canopy,3,'Shoots for the Lower Path',70,'tyler','yeeShuen','Starleaf Crown',['smallFeet02'],
     [survey('starleaf','three fallen seed pods',[520,1380,2070]),{type:'kill',monster:'crownMoth',count:6}],500000,90000,
     'Yee Shuen keeps the seed archive in Starleaf Crown. Gather fallen pods and clear the moths around the collection path.',
     'Yee Shuen keeps a few seeds in the archive and sends the rest back down. The best place for these seeds is in the ground.',lanternGate);
   chapter('smallFeet04',canopy,4,'The First Flower at Ground Level',76,'yeeShuen','tianYi','Dewveil Terraces',['smallFeet03'],
-    [survey('dewveil','the four planter spaces',[400,880,1520,2110]),talk('tyler','Invite Tyler to see the planters')],700000,125000,
-    'Mark the planter spaces and ask Tyler to come down to the terraces. Tian Yi wants to plant before the afternoon rain.',
-    'The first flower opens by the path. A duck stops to investigate it, and Tian Yi asks Tyler to add a fifth planter next year.',
+    [survey('dewveil','the four planter spaces',[400,880,1520,2110]),talk('tyler','Invite Jeff to see the planters')],700000,125000,
+    'Mark the planter spaces and ask Jeff to come down to the terraces. Claudia wants to plant before the afternoon rain.',
+    'The first flower opens by the path. A duck stops to investigate it, and Claudia asks Jeff to add a fifth planter next year.',
     {...lanternGate,items:[{id:'lanternResin',qty:10},{id:'starleafSilk',qty:4}]});
 
   const endings=[
@@ -23078,7 +23133,10 @@ function widerTownX(x) {
     element.x=widerTownX(element.x);
     if(Number.isFinite(element.x2))element.x2=widerTownX(element.x2);
   }
-  BOARD_SPOTS.gwenTown=widerTownX(BOARD_SPOTS.gwenTown);
+  BOARD_SPOTS.gwenTown=2600;
+  town.decor.find(d=>d.type==='bountyBoard').x=BOARD_SPOTS.gwenTown;
+  const trainingSign=town.decor.find(d=>d.type==='sign' && d.text==='Training Ground');
+  town.decor.find(d=>d.type==='dummy').x=trainingSign.x+18;
   for(const q of Object.values(QUESTS)){
     for(const objective of q.objectives){
       if(objective.type==='find'&&objective.map==='gwenTown'){
@@ -23191,12 +23249,20 @@ buildSaveData=function(){
     ctx.restore();
   };
 })({"id":"windlassWalk","width":2200,"height":1140,"platforms":[{"x":0,"y":980,"w":2200,"solid":true},{"x":890,"y":730,"w":1080},{"x":680,"y":976,"w":210}],"ladders":[],"spawns":[]});
+</script>
+<script src="boss-patterns.js"></script>
+<script>
 // Keep the rotation and hit zones identical in the local game and LAN server.
 const BOSS_PATTERNS = {
+  quickSweep: { label: 'Quick Sweep: jump or move behind the boss.', cue: 'QUICK SWEEP · JUMP', windup: .62, every: 4.6, color: '#ff824c' },
+  reverseSweep: { label: 'Reverse Sweep: jump again or switch sides.', cue: 'REVERSE SWEEP', windup: .7, color: '#ffae54' },
+  skybrand: { label: 'Skybrand: step out of the marked column.', cue: 'SKYBRAND · MOVE', windup: .76, every: 5.1, color: '#ed75c9' },
   groundBreak: { label: 'Ground Break: jump over the glowing floor.', cue: 'JUMP', windup: 1.2, every: 4.4, color: '#ff865d' },
   risingPillars: { label: 'Rising Pillars: leave the marked column.', cue: 'MOVE OUT', windup: 1.35, every: 4.8, color: '#ff78bc' },
   closingWalls: { label: 'Closing Walls: step into the gap or outside both walls.', cue: 'FIND THE GAP', windup: 1.45, every: 5, color: '#ffc46f' },
 };
+
+Object.assign(BOSS_PATTERNS,BossSignatures.patterns);
 
 function addBossPatterns(monsters) {
   for (const boss of Object.values(monsters)) {
@@ -23214,9 +23280,21 @@ function addBossPatterns(monsters) {
   }
 }
 
-function bossPatternZones(m, a) {
+function bossPatternZones(m, a, cast = m.cast) {
   const x = m.netX ?? m.x;
   const floor = m.zone.y;
+  if (a.type === 'quickSweep' || a.type === 'reverseSweep') {
+    const origin = cast?.originX ?? x;
+    const dir = cast?.dir || m.facing || 1;
+    return [{ x: dir > 0 ? origin : origin - 360, y: floor - 56, w: 360, h: 64 }];
+  }
+  if (a.type === 'skybrand') {
+    const target = cast?.targetX ?? x;
+    const width = m.enraged ? 180 : 144;
+    return [{ x: target - width / 2, y: Math.min(floor, m.y) - 390, w: width, h: 398 + Math.max(0, floor - m.y) }];
+  }
+  const signature=BossSignatures.zones(m,a.type,cast);
+  if(signature)return signature;
   if (a.type === 'groundBreak') return [{ x: x - 275, y: floor - 32, w: 550, h: 40 }];
   if (a.type === 'risingPillars') return [{ x: x - 110, y: floor - 350, w: 220, h: 358 }];
   return [
@@ -23668,10 +23746,16 @@ const ENDGAME_MAPS = JSON.parse(document.getElementById('endgame-data').textCont
     if (!boss.rank) continue;
     const late = boss.level > 30;
     const power = late ? 1.4 : 1.06;
-    boss.hp = Math.round(boss.hp * (late ? 1.5 : 1.12));
-    boss.damage = Math.round(boss.damage * power);
-    boss.attacks = (boss.attacks || []).map(attack => ({...attack,
-      ...(attack.dmg == null ? {} : {dmg:Math.round(attack.dmg * power)}),
+    boss.hp = Math.round(Math.round(boss.hp * (late ? 1.5 : 1.12)) * .8);
+    const baselineDamage = Math.max(1,boss.damage||0,...(boss.attacks||[]).map(attack=>attack.dmg||0));
+    boss.damage = Math.round(Math.round(boss.damage * power) * 1.25);
+    const {moves,echoes}=BossSignatures.attacks(boss,BOSS_PATTERNS,baselineDamage);
+    boss.attacks=[...(boss.attacks||[])];
+    boss.attacks.splice(1,0,moves[0]);
+    boss.attacks.splice(Math.min(4,boss.attacks.length),0,moves[1]);
+    boss.attacks.push(...echoes);
+    boss.attacks = boss.attacks.map(attack => BossSignatures.hasten({...attack,
+      ...(attack.dmg == null ? {} : {dmg:Math.round(Math.round(attack.dmg * power) * 1.25)}),
       ...(attack.every == null ? {} : {every:attack.every * (late ? .78 : .91)}),
     }));
   }
@@ -24510,6 +24594,41 @@ const FRIENDSHIP_FAVORS = {
     {title:'Pixies in the Loom',monster:'starPixie',count:10,gold:3000,text:'Star Pixies keep tangling my thread. Could you thin the flock outside town?'}]},
 };
 Object.assign(FRIENDSHIP_FAVORS,{
+  tyler:{confidence:"Claudia asked me to build a bench by the garden. She drew two seats on the sketch and marked one with my name. Once the last visitor leaves, you'll find us there, watching the lanterns come on.",
+    favors:[
+      {title:'Lanterns Along the Path',item:'lanternResin',count:6,gold:5000,text:'Could you bring me resin to refill the lamps along the path down to the terraces?'},
+      {title:'A Clear Walk to the Garden',monster:'dewWisp',count:8,gold:5600,text:'Dew Wisps keep cutting across the lower walkway. Could you clear a safe path to the garden?'}]},
+  tianYi:{confidence:"Jeff always leaves space beside him on the bench. He says it's for my watering can, but it usually ends up on the ground while he holds my hand.",
+    favors:[
+      {title:'Light for the Seedlings',item:'lanternResin',count:5,gold:5000,text:'I need a little more resin for the lamps by the new beds. Could you bring me some?'},
+      {title:'Quiet on the Lower Terraces',monster:'dewWisp',count:8,gold:5600,text:'The Dew Wisps keep scattering the seed markers. Give me a quiet stretch to set them out again.'}]},
+  orin:{confidence:"Gina sends me a note with every parcel. Last week she forgot the note, and I caught myself checking the wrapping twice. I think I owe her a visit.",
+    favors:[
+      {title:'Blankets for the Outpost',item:'frostPelt',count:5,gold:850,text:'The spare blankets in the training hall need new linings. Could you bring me five frost pelts?'},
+      {title:'A Quiet Training Trail',monster:'snowBlob',count:8,gold:1000,text:'The Snow Blobs keep knocking over my trail markers. Clear the path before the next group arrives.'}]},
+  gina:{confidence:"Samuel folds his letters so neatly I can never tell which side to open. I keep every one in the tin where I used to keep duck biscuits.",
+    favors:[
+      {title:'Warm Straw and Soft Feathers',item:'duckFeather',count:4,gold:90,text:'I could use a few loose feathers to line the little duck house.'},
+      {title:'Clear the Duck Path',monster:'blueBlob',count:7,gold:100,text:'The ducklings keep turning back when they see blobs on the path. Could you clear it for them?'}]},
+  alden:{confidence:"Chloe kept the first toy I ever repaired. It still rattles when you wind it, but she says that's how she knows it's the one I fixed.",
+    favors:[
+      {title:'A Spring for the Workbench',item:'springCoil',count:5,gold:3300,text:'A few toys need new springs before I can send them back to the exchange.'},
+      {title:'Ticking Too Fast',monster:'tickTock',count:8,gold:3800,text:'The runaway Tick-Tocks are bumping into the delivery crates. Could you shut a few down?'}]},
+  chloe:{confidence:"I leave the trickiest repairs for Alden. He always comes over to explain what he did, and somehow we end up talking until closing.",
+    favors:[
+      {title:'Spare Parts for the Exchange',item:'toyGear',count:6,gold:3300,text:'Bring me spare gears so I can keep a repair kit with the toys we lend out.'},
+      {title:'A Safe Trip to the Factory',monster:'tickTock',count:8,gold:3800,text:'Could you clear some Tick-Tocks from the route? The exchange has a delivery due.'}]},
+  mark:{confidence:"I can tell which forecasts Cammy wrote. She always leaves room in the margin for my wind readings. I started leaving room there for a note back.",
+    favors:[
+      {title:'Feathers for the Streamers',item:'harpyFeather',count:5,gold:2400,text:'I use feathers to check whether the streamers are moving with the lightest gusts.'},
+      {title:'Clear the Wind Station',monster:'galeHarpy',count:8,gold:3000,text:'Gale Harpies keep ripping down my streamers. Clear the ridge so I can put up a new set.'}]},
+  cammy:{confidence:"I'm perfectly capable of reading the wind myself. I still hope Mark delivers the evening readings in person.",
+    favors:[
+      {title:'Padding for the Gauges',item:'cloudFluff',count:6,gold:2400,text:'Cloud fluff keeps the gauges from rattling in their cases. Could you bring me some?'},
+      {title:'An Uninterrupted Forecast',monster:'starPixie',count:8,gold:3000,text:'Star Pixies have been gathering around the gauges. I could use a clear hour to take readings.'}]},
+  rowena:{item:'starsteelIngot',price:5800,wares:['nimbusScroll','ultraHp','ultraMp'],favors:[
+    {title:'Lights for the Landing',item:'starDust',count:6,gold:2400,text:'The landing markers are hard to see through cloud. Bring me star dust to refill the guide lamps.'},
+    {title:'Clear Skies for the Gliders',monster:'galeHarpy',count:8,gold:3000,text:'Gale Harpies are nesting along the glider approach. Clear the flight path so the couriers can land.'}]},
   yuanen:{item:'moonsilverBar',price:850,favors:[
     {title:'Forge Flux',item:'rockFragment',count:5,gold:170,text:'I need stone fragments to prepare a fresh batch of forge flux.'},
     {title:'The Iron Road',monster:'rockGolem',count:6,gold:250,text:'Rock Golems are scattering the smithy’s supply wagons. Clear the trail.'}]},
@@ -24526,6 +24645,8 @@ Object.assign(FRIENDSHIP_FAVORS,{
     {title:'Saltglass Survey',monster:'saltglassCrab',count:10,gold:8000,text:'Crabs have overrun my tide markers. Clear the shore so I can chart it again.'},
     {title:'Reef Watch',monster:'reefHarpy',count:10,gold:9500,text:'Reef Harpies are nesting beside the beacon. Make it safe for my survey crew.'}]},
 });
+FRIENDSHIP_FAVORS.rowena.confidence="Yuan En stamped a little cloud into the underside of my lantern. She said it was so I'd know which one was mine. As if I'd ever mistake a gift from her.";
+FRIENDSHIP_FAVORS.yuanen.confidence="I know how much iron a lantern takes. Rowena's took three tries because I wanted it to look right when she lit it.";
 const FAVOR_WAIT = 8*60; // Active play seconds after each turn-in.
 function friendship(p,id) { return p.flags.friendship?.[id]; }
 function friendshipDiscount(p,id) {
@@ -24592,10 +24713,19 @@ function favorState(p,npcId) {
 for(const [id,config] of Object.entries(FRIENDSHIP_FAVORS)){
   const npc=NPCS[id];
   if(!npc.shop && config.wares)npc.shop={title:npc.name+"'s Supplies",greeting:'Supplies for the road.',items:config.wares};
-  config.band='friendshipBand_'+id;
-  ITEMS[config.band]={id:config.band,name:npc.name+' Friendship Band',type:'equip',slot:'band',rarity:'epic',
-    maxStack:1,price:0,sell:0,reqLevel:1,attack:0,defence:0,icon:'ring',color:npc.roleColor,
-    bonus:{finalDamage:10,damageReduction:10},desc:'A gift earned by completing ten favors for '+npc.name+'.'};
+  if(npc.shop){
+    config.band='friendshipBand_'+id;
+    ITEMS[config.band]={id:config.band,name:npc.name+' Friendship Band',type:'equip',slot:'band',rarity:'epic',
+      maxStack:1,price:0,sell:0,reqLevel:1,attack:0,defence:0,icon:'ring',color:npc.roleColor,
+      bonus:{finalDamage:10,damageReduction:10},desc:'A gift earned by completing ten favors for '+npc.name+'.'};
+  }
+  const canConfide=p=>(friendship(p,id)?.completed||0)>=6;
+  if(config.confidence){
+    npc.dialogue.friendshipConfidence={
+      text:p=>canConfide(p)?config.confidence:'I should get back to work.',
+      options:[{label:'Back',next:'friendship'}],
+    };
+  }
   npc.dialogue.start.options.unshift({label:'Friendship &amp; favors',next:'friendship'});
   npc.dialogue.friendship={
     text:p=>{
@@ -24604,11 +24734,12 @@ for(const [id,config] of Object.entries(FRIENDSHIP_FAVORS)){
       if(wait)return `${tier} · ${bond.completed} favors. Thanks for the help. Check back in ${Math.ceil(wait/60)} min of play.`;
       return `${tier} · ${bond.completed} favors. ${bond.active?favorObjective(p,favor,bond)+'.':favor.text}`;
     },
-    note:'3 hearts: 10% off. 6: 15% off and reserved stock. 10: claim '+ITEMS[config.band].name+' from the shop.',
+    note:npc.shop?'3 hearts: 10% off. 6: 15% off and reserved stock. 10: claim '+ITEMS[config.band].name+' from the shop.':'A completed favor earns one heart.',
     options:[
       {label:'Accept favor',action:'friendshipAccept',next:'friendship',if:p=>{const s=favorState(p,id);return !s.wait&&!s.bond.active;}},
       {label:'Turn in favor',action:'friendshipComplete',next:'friendship',if:p=>favorState(p,id).ready},
-      {label:'Open shop',action:'shop'},
+      ...(config.confidence?[{label:'Talk in confidence',next:'friendshipConfidence',if:canConfide}]:[]),
+      ...(npc.shop?[{label:'Open shop',action:'shop'}]:[]),
       {label:'Back',next:'start'},
     ],
   };
@@ -24632,8 +24763,10 @@ runDialogueAction=function(action,src){
     p.gold+=favor.gold;
     invChanged();
     addLog(favor.title+' complete. '+favor.gold.toLocaleString()+' gold and +1 friendship with '+NPCS[id].name+'.','info');
-    if(bond.completed===10)showToast('Ten hearts',ITEMS[FRIENDSHIP_FAVORS[id].band].name+' is ready to claim at the shop.');
-    if(bond.completed===3||bond.completed===6)showToast('Friendship increased',NPCS[id].name+' unlocked new shop benefits.');
+    const config=FRIENDSHIP_FAVORS[id];
+    if(bond.completed===10 && config.band)showToast('Ten hearts',ITEMS[config.band].name+' is ready to claim at the shop.');
+    if(bond.completed===6 && config.confidence)showToast('Six hearts',NPCS[id].name+' has something to share in confidence.');
+    else if(config.band && (bond.completed===3||bond.completed===6))showToast('Friendship increased',NPCS[id].name+' unlocked new shop benefits.');
   }
   questsChanged();
   saveGame(true);
@@ -24663,6 +24796,14 @@ function legacyForged(id,quality) {
   return (it.crafted===true && !Object.values(MONSTERS).some(m=>m.drops?.some(drop=>drop.item===id))) ||
     (['common','uncommon','rare'].includes(it.rarity) && quality>=80 && quality<=120 && quality!==100);
 }
+const FAST_PACING_XP = [
+  0, 38, 56, 79, 103, 151, 198, 248, 259, 270,
+  311, 324, 346, 428, 513, 614, 699, 780, 868, 1017,
+  1184, 1339, 1524, 1716, 1927, 2199, 2463, 2715, 2840, 2890,
+  2930, 2951, 3025, 3100, 3178, 3257, 3339, 3422, 3508, 3595,
+  3685, 3992, 4151, 4470, 4798, 5177, 5503, 5806, 6085, 6391,
+  6695, 6947, 7158, 7486, 7886, 8289, 8751, 9133, 9640, 9881,
+];
 const rewardCurve=expToNext;
 expToNext=level=>2*rewardCurve(level);
 for(const monster of Object.values(MONSTERS)) if(!monster.rank) monster.hp=Math.ceil(monster.hp*1.30);
@@ -24697,10 +24838,22 @@ netHandle=function(msg) {
 <script src="community.js"></script>
 <style>
 #win-centre{left:305px;top:78px;width:640px;max-height:78%;display:flex;flex-direction:column}
-#centre-body{overflow:auto;padding:12px;color:#30263a;background:#fbf0d9}
-#centre-body section{border-top:1px solid #ac9377;padding:8px 0}
+#centre-body{overflow:auto;padding:14px;color:#352a37;background:#fbf0d9}
 #centre-body h3,#centre-body p{margin:4px 0}
-.centre-line{display:grid;grid-template-columns:minmax(145px,1fr) 75px 72px 150px;align-items:center;gap:6px;margin:4px 0}
+.centre-summary{display:flex;justify-content:space-between;gap:12px;margin-bottom:10px}
+.centre-rooms{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px}
+.centre-rooms button{font:inherit;text-align:left;color:#3b2944;background:#f2e3cc;border:1px solid #a79181;border-radius:6px;padding:7px;cursor:pointer}
+.centre-rooms small{display:block;margin-top:3px}
+.centre-rooms button.complete,.centre-line.complete{background:#e2efdc;color:#244c38;border-color:#8caf99}
+.centre-rooms button[aria-pressed="true"]{outline:2px solid #725288;outline-offset:-2px}
+.centre-bundle{border-top:1px solid #ac9377;padding-top:9px}
+.centre-items{list-style:none;margin:8px 0;padding:0;display:grid;gap:5px}
+.centre-line{display:grid;grid-template-columns:36px minmax(0,1fr) 130px;align-items:center;gap:9px;padding:7px;border:1px solid #d0b997;border-radius:6px;background:#fff8ec}
+.centre-line img{width:34px;height:34px;image-rendering:pixelated}
+.centre-item-status,.centre-reward{font-size:12px}
+.centre-line progress{display:block;width:100%;height:8px;margin-top:4px;accent-color:#59795b}
+.centre-actions{text-align:right}
+.centre-line.complete .centre-actions{font-weight:bold}
 #centre-open{position:absolute;left:12px;top:250px}
 </style>
 <script>
@@ -24718,28 +24871,54 @@ netHandle=function(msg) {
     '<button class="win-close" data-close="win-centre" aria-label="Close">&times;</button></div>'+
     '<div class="win-body" id="centre-body"></div></section>');
   const board=document.getElementById('win-centre'),body=document.getElementById('centre-body'),button=document.getElementById('centre-open');
-  let owner=null,state=null,wait=0,notice='',localBusy=false;
+  let owner=null,state=null,wait=0,notice='',localBusy=false,selected=0,lastMarkup='';
   const visiting=()=>game.state==='playing' && game.mapId==='partyCottage' && !!game.player;
   const book=p=>p.flags.community||(p.flags.community={key:key(),worlds:{}});
   const page=(p,world)=>book(p).worlds[world]||=( {paid:0} );
   function draw(){
     if(board.classList.contains('hidden'))return;
-    if(!state){body.textContent=notice||'Loading the town ledger...';return;}
-    const record=page(owner,state.world), done=rules.rooms.filter(r=>rules.complete(state.counts,r)).length;
-    body.innerHTML='<p><b>'+done+' / 4 rooms restored</b> &middot; Your restoration earnings: '+state.gold.toLocaleString()+' gold</p>'+
-      '<p>Earn gold per item and 500 gold for each room you help repair. When all four reopen, every contributor earns 2,500 more gold and the Town Builder title.</p>'+
-      (notice?'<p role="status">'+escapeHTML(notice)+'</p>':'')+
-      rules.rooms.map(r=>{
-        const fixed=rules.complete(state.counts,r);
-        const supplied=Object.keys(r.items).reduce((n,id)=>n+(state.units[id]||0),0);
-        return '<section><h3>'+r.name+'</h3><p>'+(fixed?r.restored:r.work)+' &middot; '+r.rate+' gold per item &middot; You supplied '+supplied+'</p>'+
-          Object.entries(r.items).map(([id,goal])=>{
-            const used=state.counts[id]||0,held=countItem(owner,id),qty=Math.min(held,goal-used);
-            return '<div class="centre-line"><b>'+ITEMS[id].name+'</b><span>'+used+' / '+goal+'</span><span>Bag: '+held+'</span><span>'+
-              (used===goal?'Delivered':('<button class="mini-btn" data-item-id="'+id+'" data-n="1" '+(!qty||record.pending?'disabled':'')+'>Give 1</button> '+
-              (qty>1?'<button class="mini-btn" data-item-id="'+id+'" data-n="'+qty+'" '+(record.pending?'disabled':'')+'>Give '+qty+'</button>':'')))+'</span></div>';
-          }).join('')+'</section>';
-      }).join('');
+    if(!state){
+      lastMarkup='';
+      body.textContent=notice||'Loading the town ledger…';
+      return;
+    }
+    const record=page(owner,state.world), done=rules.rooms.filter(r=>rules.complete(state.counts,r,state.goals)).length;
+    const room=rules.rooms[selected], requirements=Object.keys(room.items).map(id=>[id,state.goals?.[id]??room.items[id]]);
+    const supplied=requirements.reduce((n,[id])=>n+(state.units[id]||0),0);
+    const markup=`
+      <div class="centre-summary"><strong>${done} of ${rules.rooms.length} rooms restored</strong>
+        <span>${state.gold.toLocaleString()} gold earned</span></div>
+      <div class="centre-rooms" role="group" aria-label="Restoration rooms">
+        ${rules.rooms.map((r,i)=>{
+          const items=Object.keys(r.items), delivered=items.filter(id=>state.counts[id]>=(state.goals?.[id]??r.items[id])).length;
+          return `<button type="button" data-centre-room="${i}" aria-pressed="${selected===i}" class="${delivered===items.length?'complete':''}">
+            <b>${r.name}</b><small>${delivered===items.length?'✓ Restored':delivered+' of '+items.length+' items complete'}</small></button>`;
+        }).join('')}
+      </div>
+      <section class="centre-bundle">
+        <h3>${room.name}</h3>
+        <p>${rules.complete(state.counts,room,state.goals)?room.restored:room.work} · You supplied ${supplied}</p>
+        <p class="centre-reward">${room.rate} gold per item · ${room.addition?'1,500':'500'} gold when this room opens for its contributors</p>
+        <ul class="centre-items">${requirements.map(([id,goal])=>{
+          const used=state.counts[id]||0,held=countItem(owner,id),qty=Math.min(held,goal-used),complete=used>=goal;
+          const name=escapeHTML(ITEMS[id].name);
+          return `<li class="centre-line ${complete?'complete':''}">
+            <img src="${getItemIconURL(id)}" alt="">
+            <div><strong>${name}</strong><div class="centre-item-status">${used} / ${goal} contributed
+              ${complete?' · ✓ Complete':' · '+held+' in bag'}</div>
+              <progress aria-label="${name} contribution" value="${used}" max="${goal}"></progress></div>
+            <div class="centre-actions">${complete?'✓ Delivered':`
+              <button class="mini-btn" data-item-id="${id}" data-n="1" ${!qty||record.pending?'disabled':''}>Give 1</button>
+              ${qty>1?`<button class="mini-btn" data-item-id="${id}" data-n="${qty}" ${record.pending?'disabled':''}>Give ${qty}</button>`:''}`}</div>
+          </li>`;
+        }).join('')}</ul>
+      </section>
+      <p class="centre-reward">Help restore the four original rooms to earn 2,500 bonus gold and the Town Builder title.</p>
+      ${notice?`<p role="status">${escapeHTML(notice)}</p>`:''}`;
+    if(markup!==lastMarkup){
+      body.innerHTML=markup;
+      lastMarkup=markup;
+    }
   }
   function receive(msg){
     if(!visiting()||owner!==game.player||msg.key!==book(owner).key)return;
@@ -24797,13 +24976,20 @@ netHandle=function(msg) {
   board.querySelector('.win-close').onclick=()=>toggleWindow(board.id,false);
   button.onclick=()=>{toggleWindow(board.id,true);draw();sync();};
   body.addEventListener('click',e=>{
+    const tab=e.target.closest('[data-centre-room]');
+    if(tab){
+      selected=Number(tab.dataset.centreRoom);
+      draw();
+      body.querySelector('[data-centre-room="'+selected+'"]').focus();
+      return;
+    }
     const b=e.target.closest('[data-item-id]');
     if(!b||!visiting()||!state||owner!==game.player)return;
     const rec=page(owner,state.world),id=b.dataset.itemId;
     if(rec.pending)return;
     const room=rules.rooms.find(r=>Object.hasOwn(r.items,id));
     if(!room)return;
-    const qty=Math.min(Number(b.dataset.n),countItem(owner,id),room.items[id]-(state.counts[id]||0));
+    const qty=Math.min(Number(b.dataset.n),countItem(owner,id),(state.goals?.[id]??room.items[id])-(state.counts[id]||0));
     if(!Number.isInteger(qty)||qty<=0)return;
     const inv=structuredClone(owner.inv);
     removeItem(owner,id,qty);
@@ -24823,8 +25009,21 @@ netHandle=function(msg) {
     previousUpdate.apply(this,arguments);
     const here=visiting();button.classList.toggle('hidden',!here);
     if(!here){board.classList.add('hidden');owner=null;state=null;wait=0;return;}
-    if(owner!==game.player){owner=game.player;state=null;notice='';wait=0;}
+    if(owner!==game.player){owner=game.player;state=null;notice='';wait=0;selected=0;}
     wait-=dt;if(wait<=0){wait=4;sync();}
+  };
+  const roomX=[460,1015,1570,2135,790,1780];
+  const previousPrompts=renderPrompts;
+  renderPrompts=function(ctx,t){
+    if(game.mapId==='partyCottage'){
+      if(state?.lantern)drawNameTag(ctx,200,821,'Harbour Lantern','#3b3240','#fff3ce');
+      for(const [i,room] of rules.rooms.entries()){
+        const y=i%2?658:792, fixed=state && rules.complete(state.counts,room,state.goals);
+        drawNameTag(ctx,roomX[i],y-32,room.name,'#3b3240','#fff3ce');
+        drawNameTag(ctx,roomX[i],y+108,state?(fixed?room.restored:'Awaiting supplies'):'Town ledger','#3b3240',fixed?'#a6e1b8':'#e7c39b');
+      }
+    }
+    previousPrompts.apply(this,arguments);
   };
   const previousBackground=renderBackground;
   renderBackground=function(ctx,map,cam,t){
@@ -24836,11 +25035,10 @@ netHandle=function(msg) {
       glow.addColorStop(0,'#ffd26caa');glow.addColorStop(1,'#ffd26c00');
       ctx.fillStyle=glow;ctx.fillRect(x-85,y-85,170,170);
       ctx.fillStyle='#92573d';ctx.fillRect(x-14,y-19,28,38);ctx.fillStyle='#ffce65';ctx.fillRect(x-9,y-12,18,24);
-      drawNameTag(ctx,x,y-33,'Harbour Lantern','#3b3240','#fff3ce');
     }
     for(const [i,r] of rules.rooms.entries()){
-      const x=[460,1015,1570,2135][i],y=i%2?658:792;
-      const fixed=state && rules.complete(state.counts,r);
+      const x=roomX[i],y=i%2?658:792;
+      const fixed=state && rules.complete(state.counts,r,state.goals);
       if(!fixed){
         ctx.fillStyle='#514a43';ctx.fillRect(x-64,y+2,128,80);
         ctx.save();ctx.translate(x,y+40);ctx.rotate(-.28);ctx.fillStyle='#8e7053';ctx.fillRect(-72,-14,144,11);ctx.fillRect(-72,11,144,11);ctx.restore();
@@ -24859,13 +25057,26 @@ netHandle=function(msg) {
         }else if(i===2){
           ctx.fillStyle='#79584d';ctx.fillRect(x-45,top-28,90,76);ctx.fillStyle='#42353a';ctx.fillRect(x-30,top-12,60,60);
           for(let j=0;j<3;j++){ctx.fillStyle=j===1?'#ffe19c':'#e99855';ctx.beginPath();ctx.ellipse(x+(j-1)*12,shelfY-16,9,14+Math.sin(t*4+j)*3,0,0,Math.PI*2);ctx.fill();}
+        }else if(i===4){
+          for(let j=0;j<3;j++){
+            const pot=x-33+j*33;
+            ctx.fillStyle='#b57260';ctx.fillRect(pot-8,top-10,16,10);
+            ctx.fillStyle='#719866';ctx.beginPath();ctx.ellipse(pot,top-20,12,13,0,0,Math.PI*2);ctx.fill();
+            ctx.fillStyle='#ffe19b';ctx.beginPath();ctx.arc(pot,top-29,4,0,Math.PI*2);ctx.fill();
+          }
+        }else if(i===5){
+          for(let j=0;j<3;j++){
+            ctx.save();ctx.translate(x-27+j*27,top-14);ctx.rotate(t*(j%2?-1:1));
+            ctx.fillStyle='#bb914d';
+            for(let k=0;k<6;k++){ctx.rotate(Math.PI/3);ctx.fillRect(-3,5,6,10);}
+            ctx.beginPath();ctx.arc(0,0,11,0,Math.PI*2);ctx.fill();
+            ctx.fillStyle='#3b3747';ctx.beginPath();ctx.arc(0,0,4,0,Math.PI*2);ctx.fill();ctx.restore();
+          }
         }else{
           ctx.fillStyle='#6d4d49';ctx.fillRect(x-51,top-44,102,44);
           for(let j=0;j<10;j++){const height=21+(j%3)*6;ctx.fillStyle=['#d2a66f','#81a18b','#ab8093'][j%3];ctx.fillRect(x-46+j*9,top-height,7,height);}
         }
       }
-      drawNameTag(ctx,x,y-32,r.name,'#3b3240','#fff3ce');
-      drawNameTag(ctx,x,y+108,state?(fixed?r.restored:'Awaiting supplies'):'Town ledger','#3b3240',fixed?'#a6e1b8':'#e7c39b');
     }
     ctx.restore();
   };
@@ -24976,6 +25187,11 @@ netHandle=function(msg) {
     wait-=dt;
     if(wait<=0){wait=marketState?.run?1:2;sendMarket('status');draw();}
   };
+  const oldPrompts=renderPrompts;
+  renderPrompts=function(ctx,t){
+    if(game.mapId==='harbourCity')drawNameTag(ctx,1700,927,'Night Market Stall','#352a43','#ffe8aa');
+    oldPrompts.apply(this,arguments);
+  };
   const oldBackground=renderBackground;
   renderBackground=function(ctx,map,cam,t){
     oldBackground.apply(this,arguments);
@@ -24984,7 +25200,6 @@ netHandle=function(msg) {
     const x=1700,y=980,r=marketState?.run;
     ctx.fillStyle='#845146';ctx.fillRect(x-82,y-27,164,27);
     ctx.fillStyle='#ed9b68';ctx.fillRect(x-92,y-33,184,7);
-    drawNameTag(ctx,x,y-53,'Night Market Stall','#352a43','#ffe8aa');
     if(r?.phase==='prep'&&r.cart<2400){
       ctx.fillStyle='#8d5743';ctx.fillRect(r.cart-39,y-30,78,24);
       ctx.strokeStyle='#453047';ctx.lineWidth=4;
