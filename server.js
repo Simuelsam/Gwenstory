@@ -4,6 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const { createHash } = require('node:crypto');
 let WebSocketServer;
 try { ({ WebSocketServer } = require('ws')); }
 catch { console.error('Missing dependency. Run: npm install ws'); process.exit(1); }
@@ -48,6 +49,31 @@ function inspectProfile(value) {
   return { progress: num(value.progress, 0, 1), equipment, stats };
 }
 const profile = m => ({ fieldTier:Math.floor(num(m.fieldTier,0,100,0)), level: Math.round(num(m.level, 1, 999, 1)), job: clean(m.job, 32) || 'beginner', subJob: clean(m.subJob, 32), guardLevel: Math.floor(num(m.guardLevel, 0, 20)), partySkillLevel: Math.floor(num(m.partySkillLevel, 0, 20)), look: look(m.look), weapon: clean(m.weapon, 64), inspection: inspectProfile(m.inspection) });
+const leaderboardPath = process.env.GWEN_LEADERBOARD_FILE || path.join(__dirname, 'gwenstory-leaderboard.json');
+let leaderboard = [];
+try {
+  const saved = JSON.parse(fs.readFileSync(leaderboardPath, 'utf8'));
+  if (Array.isArray(saved)) leaderboard = saved.filter(entry => entry && entry.key && entry.inspection).slice(0, 5);
+} catch (error) {
+  if (error.code !== 'ENOENT') console.warn('Leaderboard load:', error.message);
+}
+const rankCharacters = (a, b) => b.level - a.level || b.inspection.progress - a.inspection.progress;
+function recordCharacter(player, message) {
+  const key = message.characterKey;
+  if (typeof key !== 'string' || !/^[a-f0-9]{32}$/.test(key) || !player.inspection) return;
+  const name = clean(message.characterName, 32) || player.name;
+  const entry = { key, name, level: player.level, job: player.job, subJob: player.subJob, inspection: player.inspection };
+  const old = leaderboard.find(character => character.key === key);
+  if (old && rankCharacters(entry, old) > 0) return;
+  const next = [...leaderboard.filter(character => character.key !== key), entry]
+    .sort((a, b) => rankCharacters(a, b) || a.name.localeCompare(b.name) || a.key.localeCompare(b.key)).slice(0, 5);
+  if (JSON.stringify(next) === JSON.stringify(leaderboard)) return;
+  try {
+    fs.writeFileSync(leaderboardPath + '.tmp', JSON.stringify(next));
+    fs.renameSync(leaderboardPath + '.tmp', leaderboardPath);
+    leaderboard = next;
+  } catch (error) { console.warn('Leaderboard save:', error.message); }
+}
 const accountAPI = require('./accounts')();
 const BossSignatures = require('./boss-patterns');
 const server = http.createServer((req, res) => {
@@ -132,7 +158,7 @@ function uniqueName(raw, id) {
 wss.on('connection', ws => {
   ws.id = nextId++; ws.authed = !roomKey; ws.alive = true;
   ws.on('error', () => {}); ws.on('pong', () => { ws.alive = true; });
-  send(ws,{ t:'hi', id:ws.id, keyRequired:!ws.authed,coop:1,partyGuard:1,partyTools:1,skillVisuals:1,dungeons:1,reviveTools:1,tradeTools:1,tradeQuality:2,partyFeatures:1 }); if (ws.authed) party();
+    send(ws,{ t:'hi', id:ws.id, keyRequired:!ws.authed,coop:1,partyGuard:1,partyTools:1,skillVisuals:1,dungeons:1,reviveTools:1,tradeTools:1,tradeQuality:2,partyFeatures:1,sharedLoot:1,historyBoard:1 }); if (ws.authed) party();
   ws.on('message', (raw, binary) => {
     if (binary) return;
     let m; try { m = JSON.parse(raw.toString()); } catch { return; }
@@ -152,15 +178,24 @@ wss.on('connection', ws => {
         Object.defineProperty(p,"socket",{value:ws}); players.set(ws.id,p);
         broadcast({t:'join',p},ws);
       }
+      recordCharacter(p,m);
       send(ws,{t:'welcome',id:ws.id,name:p.name,players:[...players.values()].filter(q=>q.id!==ws.id)}); party(); return;
     }
     if (!p) return;
+    if (m.t === 'leaderboard') {
+      send(ws, { t:'leaderboard', players: leaderboard.map(({key, ...entry}) => ({
+        id:createHash('sha256').update(key).digest('hex').slice(0, 24), ...entry,
+      })) });
+      return;
+    }
+    if (m.t === 'lootPickup') { claimSharedLoot(p, m); return; }
     if (m.t === 'leave') { leave(ws); return; }
     if (m.t === 'st') {
       const map = clean(m.map,64), oldMap = p.st.map; if(!Object.hasOwn(MAPS,map) || (MASTERY_MAP_ACCESS[map] || 0) > num(m.masteryAccess,0,3) || !allowDungeonMap(p,map))return; p.masteryAccess=num(m.masteryAccess,0,3);
       if (endgameLevels.has(map) && (p.masteryAccess < 2 || p.level < endgameLevels.get(map))) return;
       const priorPresence=p.st;
       p.st = {map,x:num(m.x,-1e6,1e6),y:num(m.y,-1e6,1e6),f:m.f===-1?-1:1,s:['stand','walk','jump','climb','hurt'].includes(m.s)?m.s:'stand',a:num(m.a,-1,100,-1),an:clean(m.an,48),hp:num(m.hp,0,100,100),paused:!!m.paused,ghost:!!m.ghost,guard:!!m.guard,activeQuests:Array.isArray(m.activeQuests)?m.activeQuests.slice(0,100).filter(id=>typeof id==="string"&&/^[A-Za-z0-9_]{1,64}$/.test(id)):[]};
+      p.questLoot = Array.isArray(m.questLoot) ? m.questLoot.slice(0, 24).filter(id => typeof id === 'string' && /^[A-Za-z0-9_]{1,64}$/.test(id)) : [];
       revivePresence(p,priorPresence); if(map==='partyCottage'&&oldMap!==map)sendCottageDecor();
       const s = p.st; broadcast({t:'pos',l:[[p.id,s.map,s.x,s.y,s.f,s.s,s.a,s.an,s.hp,s.guard,Math.max(0,(p.downUntil||0)-Date.now())]]},ws); if (oldMap !== map) { const w=getWorld(map); syncParty(w); if(worlds.has(oldMap))syncParty(worlds.get(oldMap)); party();  }
     } else if (m.t === 'warriorTaunt') { warriorTaunt(p); }
@@ -178,7 +213,7 @@ wss.on('connection', ws => {
     else if (m.t === 'partyPing') { if (ws.partyTools) placePartyPing(p, m); }
     else if (m.t === 'mapUltimate') { castMapUltimate(p,m); }
     else if (m.t === 'mobAttack') { hitMob(p,m); } else if (m.t === 'prof') {
-      Object.assign(p,profile(m)); broadcast({t:'prof',id:p.id,level:p.level,job:p.job,subJob:p.subJob,look:p.look,weapon:p.weapon,inspection:p.inspection},ws); party();
+      Object.assign(p,profile(m)); recordCharacter(p,m); broadcast({t:'prof',id:p.id,level:p.level,job:p.job,subJob:p.subJob,look:p.look,weapon:p.weapon,inspection:p.inspection},ws); party();
     } else if (m.t === 'chat') {
       const text = clean(m.text); if (text) broadcast({t:'chat',id:p.id,name:p.name,text},ws);
     } else if (m.t === 'emote') {
@@ -527,7 +562,60 @@ function bossThink(m,dt){if(m.baiting)return;baseBossThink(m,dt);const p=game.pl
 function updateEnemyShots(dt){for(const s of game.enemyShots){s.t+=dt;s.life-=dt;s.x+=s.vx*dt;s.y+=s.vy*dt;if(s.rain&&s.y>=s.floor){s.dead=true;game.effects.push({type:'impact',x:s.x,y:s.floor-6,t:0,dur:.25,crit:true});for(const p of active)if(Math.abs(p.x-s.x)<s.r+22&&Math.abs(p.y-s.floor)<40)hurt(p,s.dmg,s.x);continue;}for(const p of active){const b=playerBox(p);if(s.x>b.x1-s.r&&s.x<b.x2+s.r&&s.y>b.y1-s.r&&s.y<b.y2+s.r*.3&&hurt(p,s.dmg,s.x)){s.dead=true;break;}}if(s.life<=0)s.dead=true;}game.enemyShots=game.enemyShots.filter(s=>!s.dead);}
 function getWorld(id){if(!Object.hasOwn(MAPS,id))return null;if(worlds.has(id))return worlds.get(id);const w={id,map:MAPS[id],monsters:[],respawns:[],enemyShots:[],effects:[],particles:[],time:0,party:1,state:'playing',player:null};worlds.set(id,w);game=w;const split=w.map.id==="skyDungeon2"&&mapPlayers(id).some(p=>p.dungeonRun?.challenge);for(const z of split?[]:w.map.spawns)for(let i=0;i<z.count;i++)w.monsters.push(spawnMonster(z,true));return w;}
 function wireMob(m){return {id:m.uid,kind:m.def.id,zone:m.zone,x:m.x,y:m.y,vx:m.vx,vy:m.vy,facing:m.facing,hp:m.hp,party:m.party,dead:m.dead,deathTimer:m.deathTimer,spawnTimer:m.spawnTimer,animTime:m.animTime,squash:m.squash,hurtTimer:m.hurtTimer,hpBarTimer:m.hpBarTimer,onGround:m.onGround,enraged:!!m.enraged,cast:m.cast?{index:m.def.attacks.indexOf(m.cast.a),t:m.cast.t,dir:m.cast.dir,originX:m.cast.originX,targetX:m.cast.targetX}:null,chargeT:m.chargeT||0,exposed:Math.max(0,(m.exposedUntil||0)-game.time),flank:m.cast&&m.flank?.cast===m.cast?m.flank.id:null,flankReady:m.def.rank==='boss'&&!m.baiting&&(m.openingReady||0)<=game.time && m.party>1,summoned:!!m.summoned,summoner:m.summoner?.uid||0};}
-function snapshot(w){return {t:'world',map:w.id,field:fieldStatus(w),party:w.party,mobs:w.monsters.map(wireMob),shots:w.enemyShots.map(s=>({x:s.x,y:s.y,vx:s.vx,vy:s.vy,r:s.r,color:s.color,life:s.life,t:s.t,floor:s.floor,rain:s.rain})),effects:w.effects.splice(0)};}
+let nextLoot = 1;
+function sharedLootList(world, now = Date.now()) {
+  const drops = world.sharedLoot ||= new Map();
+  for (const [id, drop] of drops) if (drop.expires <= now) drops.delete(id);
+  return drops;
+}
+function rollSharedLoot(world, monster, eligible, flankBonus) {
+  const now = Date.now();
+  const drops = sharedLootList(world, now);
+  const table = [...(monster.def.drops || [])];
+  if (flankBonus) {
+    const level = monster.def.level;
+    const item = level >= 80 ? 'astralAlloy' : level >= 60 ? 'lanternResin' :
+      level >= 40 ? 'magmaIngot' : level >= 20 ? 'crystalShard' : 'rockFragment';
+    table.push({ item, chance: 1 });
+  }
+  const platform = world.map.platforms.find(p => p.y === monster.zone.y && p.x <= monster.x && p.x + p.w >= monster.x);
+  const left = platform?.x ?? monster.zone.x1;
+  const right = platform ? platform.x + platform.w : monster.zone.x2;
+  let count = 0;
+  for (const entry of table) {
+    if (entry.questOnly && !eligible.some(p => p.questLoot?.includes(entry.item))) continue;
+    const chance = entry.item?.startsWith('tome_') ? entry.chance * 0.5 : entry.chance;
+    if (Math.random() >= chance) continue;
+    const id = nextLoot++;
+    const offset = count % 2 ? -Math.ceil(count / 2) : Math.ceil(count / 2);
+    count++;
+    const roll = (min, max) => Math.floor(rand(min, max + 1));
+    drops.set(id, {
+      id, x:clamp(monster.x + offset * 27, left, right), y:monster.zone.y,
+      item:entry.item, qty:entry.item ? roll(entry.min || 1, entry.max || 1) : undefined,
+      gold:entry.gold ? roll(...entry.gold) : undefined, questOnly:!!entry.questOnly,
+      source:monster.def.id,
+      rareBossBurst:!!monster.def.rank && chance <= 0.02, ready:now + 550, expires:now + 60000,
+    });
+  }
+  while (drops.size > 180) drops.delete(drops.keys().next().value);
+}
+function claimSharedLoot(player, message) {
+  const state = player.st;
+  const world = worlds.get(state.map);
+  if (!world || message.map !== state.map || state.hp <= 0 || state.paused) return;
+  const now = Date.now();
+  const drops = sharedLootList(world, now);
+  const drop = drops.get(message.id);
+  if (!drop || now < drop.ready || Math.abs(state.x-drop.x)>32 || Math.abs(state.y-drop.y)>80) return;
+  if (drop.questOnly && !player.questLoot?.includes(drop.item)) return;
+  const qty = drop.item ? Math.min(drop.qty, Math.floor(num(message.capacity, 0, 10000))) : undefined;
+  if (drop.item && !qty) return;
+  if (drop.item && qty < drop.qty) drop.qty -= qty;
+  else drops.delete(drop.id);
+  send(player.socket, { t:'lootAward', id:drop.id, map:world.id, item:drop.item, qty, gold:drop.gold, source:drop.source });
+}
+function snapshot(w){return {t:'world',map:w.id,field:fieldStatus(w),party:w.party,mobs:w.monsters.map(wireMob),shots:w.enemyShots.map(s=>({x:s.x,y:s.y,vx:s.vx,vy:s.vy,r:s.r,color:s.color,life:s.life,t:s.t,floor:s.floor,rain:s.rain})),effects:w.effects.splice(0),loot:[...sharedLootList(w).values()]};}
 function syncParty(w){const n=Math.max(1,mapPlayers(w.id).length);if(w.party!==n){w.party=n;for(const m of w.monsters)scaleMonster(m,n);}}
 function fieldHit(m, level, weaponTier, crit, damage, attacker, now) {
   if (m.def.rank || m.evt || m.def.evtOnly) return damage;
@@ -546,9 +634,10 @@ function hitMob(p,msg,comboSplash=false,ultimateTarget=null){const w=worlds.get(
   const eligible=mapPlayers(w.id).filter(q=>q.st.hp>0&&((duo&&seals.open>0)||m.contributors.has(q.id)||(Math.abs(q.st.x-m.x)<(m.def.rank?850:450)&&Math.abs(q.st.y-m.y)<(m.def.rank?500:240))));
   if(m.def.rank){for(const x of w.monsters)if(x.summoner===m&&!x.dead){x.dead=true;x.deathTimer=0;x.hp=0;}w.enemyShots=[];}
   advanceFieldHunt(w,m);
+  rollSharedLoot(w,m,eligible,eligible.some(q=>m.openingCrew?.has(q.id)));
   const mob=wireMob(m);
   const shared=new Set([...m.contributors].flatMap(id=>{const source=players.get(id);return source?.st.map===w.id?source.st.activeQuests||[]:[];}));
-  for(const q of mapPlayers(w.id))send(q.socket,{questShares:q.st.hp>0?(q.st.activeQuests||[]).filter(id=>shared.has(id)):[],t:'mobDeath',map:w.id,mob,flankReward:!!m.openingCrew?.has(q.id)&&eligible.includes(q),reward:eligible.includes(q),challengeBonus:!!(duo&&seals.open>0)});
+  for(const q of mapPlayers(w.id))send(q.socket,{questShares:q.st.hp>0?(q.st.activeQuests||[]).filter(id=>shared.has(id)):[],t:'mobDeath',map:w.id,mob,sharedLoot:true,reward:eligible.includes(q),challengeBonus:!!(duo&&seals.open>0)});
 }
 const ULTIMATE_JOBS = new Set(["paladin","berserker","crossbowman","musketman","stormMage","fireMage","assassin","bandit"]);
 
@@ -1350,6 +1439,30 @@ for (const {id, enemy, ...map} of endgameMaps) {
   }
 }
 addBossPatterns(MONSTERS);
+
+// These drops were originally added by client-only crafting and archive scripts.
+const sharedDropSources = {
+  clockworkPrism: [['toySoldier',.01],['paperCrane',.01],['tickTock',.01],['gearling',.01],['blockKing',.05],['chronos',.05]],
+  tome_canopyStride: [['dewWisp',.006]],
+  tome_amberResolve: [['crownKeeper',.18]],
+  tome_tidalPrecision: [['saltglassCrab',.006]],
+  tome_astralFocus: [['astralSentinel',.006]],
+  tome_eclipseWisdom: [['eclipseRegent',.18]],
+  blueprint_tuskbone: [['wildBoar',.035],['rockGolem',.055]],
+  blueprint_moonsilver: [['moonBat',.028],['lunarMatriarch',.60]],
+  blueprint_frostforged: [['frostBoar',.022],['tuskhorn',.60]],
+  blueprint_inferno: [['cinderKing',.28],['ignis',.70]],
+  blueprint_eternity: [['tickTock',.025],['chronos',.70]],
+  blueprint_starleaf: [['crownMoth',.028],['crownKeeper',.65]],
+  blueprint_astral: [['astralSentinel',.035],['eclipseRegent',.65]],
+  blueprint_eclipse: [['eclipseRegent',1]],
+};
+for (const [item, sources] of Object.entries(sharedDropSources)) {
+  for (const [monster, chance] of sources) {
+    const drops = MONSTERS[monster].drops ||= [];
+    if (!drops.some(drop => drop.item === item)) drops.push({ item, chance });
+  }
+}
 
   // Saltglass adds elevated guard packs while retaining the duo puzzle rooms.
   const saltglassHall = MAPS.skyDungeon1;

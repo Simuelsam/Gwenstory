@@ -7019,7 +7019,7 @@ function killMonster(m) {
   GameAudio.play('monsterDie');
   spawnSparkles(m.x, m.y - m.def.h * 0.5, m.def.colors.light || '#ffffff', 16);
   gainExp(monsterKillXP(m.def, game.player.level));
-  rollDrops(m);
+  if (!m.sharedLoot) rollDrops(m);
   if (m.def.rank) onBossKilled(m);
   onMonsterKilled(m.def.id);
   // Phase 5: notify quest system (onMonsterKilled).
@@ -8667,6 +8667,10 @@ function updateDrops(dt) {
   if (pb) { pb.x1 -= 10; pb.x2 += 10; pb.y2 += 6; }
   for (const d of game.drops) {
     d.t += dt;
+    if (d.sharedId) {
+      if (canPick && pb.x1 < d.x && pb.x2 > d.x && pb.y1 < d.y && pb.y2 > d.y - 10) requestSharedLoot(p, d);
+      continue;
+    }
     if (d.collect >= 0) {
       // Fly towards the player and shrink
       d.collect += dt;
@@ -8710,6 +8714,23 @@ function tryPickup(p, d) {
     GameAudio.play(it.rarity === 'common' ? 'pickup' : 'rare');
   }
   d.collect = 0;
+}
+
+let lastLootRequest = 0;
+let lootRequestOwner = null;
+function requestSharedLoot(player, drop) {
+  const now = performance.now();
+  if (!NET.joined || now - lastLootRequest < 180) return;
+  let capacity = 0;
+  if (drop.id) {
+    const item = ITEMS[drop.id];
+    capacity = player.inv[itemTab(item)].reduce((total, stack) =>
+      total + (!stack ? item.maxStack : stack.id === drop.id ? Math.max(0, item.maxStack - stack.qty) : 0), 0);
+    if (!capacity) return;
+  }
+  lastLootRequest = now;
+  lootRequestOwner = player;
+  netSend({ t:'lootPickup', id:drop.sharedId, map:game.mapId, capacity });
 }
 
 function drawRareBossLootBurst(ctx, drop, y) {
@@ -20167,9 +20188,14 @@ function playerInspection(p) {
   };
 }
 function netProfile(p) {
+  if (NET.historyBoard && !/^[a-f0-9]{32}$/.test(p.flags.leaderboardKey || '')) {
+    p.flags.leaderboardKey = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+      value => value.toString(16).padStart(2, '0')).join('');
+    saveGame(true);
+  }
   return {fieldTier:fieldWeaponTier(p),level: p.level, job: p.jobId, subJob: p.subJob || '', guardLevel: p.skills.holyGuard || 0,
     partySkillLevel: p.skills[partyBuffId(p.subJob)] || 0, look: p.drawLook || p.look, weapon: p.equip.weapon || '',
-    inspection: playerInspection(p)};
+    inspection: playerInspection(p), characterKey:p.flags.leaderboardKey, characterName:p.name};
 }
 function netPresence(p) {
   let s = 'stand';
@@ -20411,7 +20437,20 @@ if (NET_CAN) netConnect();
   }
   const oldNetHandle=netHandle;
   netHandle=function(m){
-    if(m.t==='hi'){serverCoop=m.coop===1;oldNetHandle(m);if(!serverCoop)addLog('This is the old multiplayer server. Start the new co-op server.','warn');return;}
+    if(m.t==='hi'){NET.historyBoard=m.historyBoard===1;NET.historyEntries=null;serverCoop=m.coop===1;oldNetHandle(m);if(!serverCoop)addLog('This is the old multiplayer server. Start the new co-op server.','warn');return;}
+    if (m.t === 'leaderboard') { NET.historyEntries = Array.isArray(m.players) ? m.players.slice(0, 5) : []; return; }
+    if (m.t === 'lootAward') {
+      const p = lootRequestOwner;
+      if (!p || p !== game.player) return;
+      game.drops = game.drops.filter(drop => drop.sharedId !== m.id);
+      const award = { id:m.item, qty:m.qty, gold:m.gold, src:m.source, collect:-1 };
+      if (award.gold || Object.hasOwn(ITEMS, award.id)) {
+        tryPickup(p, award);
+        if (award.id && award.qty > 0) (p.stash ||= []).push({ id:award.id, qty:award.qty });
+        saveGame(true);
+      }
+      return;
+    }
     if(m.t==='party'){oldNetHandle(m);return;}
     if(m.t==='world'){
       if(!NET.joined||game.state==='title'||m.map!==game.mapId)return;
@@ -20422,6 +20461,15 @@ if (NET_CAN) netConnect();
       for(const [id] of mobById)if(!keep.has(id))mobById.delete(id);
       for(const o of next)o.summoner=mobById.get(o.summoner)||null;
       game.monsters=next;game.enemyShots=(m.shots||[]).map(s=>({...s}));
+      if (Array.isArray(m.loot)) {
+        game.drops = game.drops.filter(drop => !drop.sharedId);
+        for (const drop of m.loot) {
+          if (!drop.gold && !Object.hasOwn(ITEMS, drop.item)) continue;
+          if (drop.questOnly && (!game.player || !questNeedsItem(game.player, drop.item))) continue;
+          game.drops.push({ sharedId:drop.id, id:drop.item, gold:drop.gold, qty:drop.qty,
+            x:drop.x, y:drop.y, t:0, bob:drop.id % 7, landed:true, collect:-1, rareBossBurst:drop.rareBossBurst });
+        }
+      }
       for (const e of m.effects || []) {
         game.effects.push({ ...e });
         if (e.type === 'mapUltimate') { GameAudio.play('bossSlam'); addShake(8); }
@@ -20437,8 +20485,8 @@ if (NET_CAN) netConnect();
       const v=m.mob;if(!v||seenDeaths.has(v.id))return;seenDeaths.add(v.id);if(seenDeaths.size>5000)seenDeaths.delete(seenDeaths.values().next().value);
       const o=fromWire(v);if(!o)return;o.dead=true;o.hp=0;o.deathTimer=0;
       if(m.reward&&game.player&&game.state==='playing'){
-        // Each qualifying player runs the original local reward hooks exactly once.
-        // This preserves personal quest credit, EXP, discovery records and loot rolls.
+        // Keep personal EXP and quest credit while the server supplies shared drops.
+        o.sharedLoot = m.sharedLoot === true;
         originalKill(o);
       }else{GameAudio.play('monsterDie');spawnSparkles(o.x,o.y-o.def.h*.5,o.def.colors.light||'#fff',16);if(o.def.rank)addLog('★ '+o.def.name+' defeated by the party!','level');}
       return;
@@ -20478,7 +20526,7 @@ if (NET_CAN) netConnect();
     originalNetUpdate(dt);
   };
   const oldLine=netLine;netLine=function(){const r=oldLine();if(hosted&&NET.state==='online'&&!serverCoop)return {...r,cls:'',html:'⚠ Old server detected. Start the updated co-op server.'};if(hosted&&NET.state==='online'&&NET.joined){r.html+=ready&&performance.now()-lastWorld<2000?' · Shared world active':' · Syncing shared world…';}return r;};
-  const note=document.querySelector('#menu-party .party-note');if(note)note.textContent='Bosses and monsters are shared by players on the same map. Boss HP scales by map population. Nearby players and contributors earn personal EXP, quest credit and loot. Field hunts share progress across everyone on the map. Contribute to earn completion EXP.';
+  const note=document.querySelector('#menu-party .party-note');if(note)note.textContent='Boss HP scales with players on the map. Nearby players and contributors earn their own EXP and quest credit. Monster drops are shared, and the first eligible player to reach a drop picks it up. Contribute to field hunts to earn completion EXP.';
 })();
 
 </script>
@@ -23013,7 +23061,13 @@ Object.assign(MAPS.skyDungeon2,{platforms:[...MAPS.skyDungeon2.platforms,...spli
   const oldPresence=netPresence;
   netPresence=function(p){
     const ids=Object.keys(p.quests).filter(id=>p.quests[id]?.state==='active');
-    return {...oldPresence.apply(this,arguments),activeQuests:ids.slice(0,100)};
+    const questLoot = new Set();
+    for (const id of ids) {
+      for (const objective of QUESTS[id]?.objectives || []) {
+        if (objective.type === 'collect' && countItem(p,objective.item) < objective.count) questLoot.add(objective.item);
+      }
+    }
+    return {...oldPresence.apply(this,arguments),activeQuests:ids.slice(0,100),questLoot:[...questLoot].slice(0,24)};
   };
   const oldAccept=acceptQuest;
   acceptQuest=function(p,id){
@@ -25454,7 +25508,7 @@ netHandle=function(msg) {
   panel.querySelector('.win-close').addEventListener('click', () => toggleWindow(panel.id, false));
   makeDraggable(panel);
   const controls = document.querySelector('#win-help [data-page="controls"] .keygroup');
-  controls?.insertAdjacentHTML('beforeend', '<div class="krow"><span><kbd>L</kbd> Leaderboard</span><em>Inspect the top five online players.</em></div>');
+  controls?.insertAdjacentHTML('beforeend', '<div class="krow"><span><kbd>L</kbd> Leaderboard</span><em>Inspect the all-time top five characters.</em></div>');
 
   const statLabels = {
     str:'STR', dex:'DEX', int:'INT', luk:'LUK', maxHp:'Max HP', maxMp:'Max MP',
@@ -25485,15 +25539,15 @@ netHandle=function(msg) {
     const p = game.player;
     const online = NET.joined && NET.state === 'online';
     const local = { id: 'local', name: p.name, level: p.level, job: p.jobId, subJob: p.subJob, inspection: playerInspection(p) };
-    const players = online ? [local, ...NET.remotes.values()] : [local];
-    const top = players.map(({ id, name, level, job, subJob, inspection }) => ({ id, name, level, job, subJob, inspection }))
-      .sort((a, b) => b.level - a.level || (b.inspection?.progress ?? -1) - (a.inspection?.progress ?? -1) || a.name.localeCompare(b.name))
-      .slice(0, 5);
-    const snapshot = JSON.stringify([online, top]);
+    const top = online ? NET.historyEntries || [] : [local];
+    const status = !online ? 'Offline · Your character' : !NET.historyBoard ? 'Update the server to load the all-time leaderboard.' :
+      NET.historyEntries === null ? 'Loading all-time rankings…' : top.length ?
+        'All-time top five · Level, then EXP progress' : 'No characters have been recorded yet.';
+    const snapshot = JSON.stringify([status, top]);
     if (snapshot === lastSnapshot) return;
     lastSnapshot = snapshot;
     const opened = new Set([...body.querySelectorAll('details[open]')].map(entry => entry.dataset.player));
-    body.innerHTML = '<p class="small">' + (online ? 'Top five online · Level, then EXP progress' : 'Offline · Your character') + '</p>' +
+    body.innerHTML = '<p class="small">' + status + '</p>' +
       top.map((player, index) => {
         const job = [player.subJob, player.job].find(id => Object.hasOwn(CLASSES, id));
         const className = CLASSES[job]?.name || CLASSES.beginner.name;
@@ -25507,6 +25561,7 @@ netHandle=function(msg) {
   }
 
   let refreshIn = 0;
+  let requestIn = 0;
   const previousUpdate = update;
   update = function (dt) {
     previousUpdate.apply(this, arguments);
@@ -25514,8 +25569,14 @@ netHandle=function(msg) {
     if (!game.dialogue && !CHAT.open && Input.wasPressed('leaderboard')) {
       toggleWindow(panel.id);
       refreshIn = 0;
+      requestIn = 0;
     }
     if (panel.classList.contains('hidden')) return;
+    requestIn -= dt;
+    if (NET.joined && NET.historyBoard && requestIn <= 0) {
+      requestIn = 3;
+      netSend({ t:'leaderboard' });
+    }
     refreshIn -= dt;
     if (refreshIn <= 0) {
       refreshIn = 0.5;
