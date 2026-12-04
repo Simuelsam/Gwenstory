@@ -568,6 +568,13 @@ function sharedLootList(world, now = Date.now()) {
   for (const [id, drop] of drops) if (drop.expires <= now) drops.delete(id);
   return drops;
 }
+function sharedDropOdds(entry, bossPartySize) {
+  const chance = clamp(entry.chance, 0, 1);
+  if (entry.item?.startsWith('tome_')) return chance * 0.5;
+  if (!entry.item || entry.questOnly || bossPartySize <= 1) return chance;
+  // Add partial rolls to the shared pool while keeping one drop per table entry.
+  return 1 - Math.pow(1 - chance, 1 + 0.5 * (bossPartySize - 1));
+}
 function rollSharedLoot(world, monster, eligible, flankBonus) {
   const now = Date.now();
   const drops = sharedLootList(world, now);
@@ -581,10 +588,12 @@ function rollSharedLoot(world, monster, eligible, flankBonus) {
   const platform = world.map.platforms.find(p => p.y === monster.zone.y && p.x <= monster.x && p.x + p.w >= monster.x);
   const left = platform?.x ?? monster.zone.x1;
   const right = platform ? platform.x + platform.w : monster.zone.x2;
+  const bossPartySize = monster.def.rank === 'boss' ? clamp(eligible.length, 1, MAX) : 1;
+  const goldMultiplier = 1 + 0.5 * (bossPartySize - 1);
   let count = 0;
   for (const entry of table) {
     if (entry.questOnly && !eligible.some(p => p.questLoot?.includes(entry.item))) continue;
-    const chance = entry.item?.startsWith('tome_') ? entry.chance * 0.5 : entry.chance;
+    const chance = sharedDropOdds(entry, bossPartySize);
     if (Math.random() >= chance) continue;
     const id = nextLoot++;
     const offset = count % 2 ? -Math.ceil(count / 2) : Math.ceil(count / 2);
@@ -593,9 +602,9 @@ function rollSharedLoot(world, monster, eligible, flankBonus) {
     drops.set(id, {
       id, x:clamp(monster.x + offset * 27, left, right), y:monster.zone.y,
       item:entry.item, qty:entry.item ? roll(entry.min || 1, entry.max || 1) : undefined,
-      gold:entry.gold ? roll(...entry.gold) : undefined, questOnly:!!entry.questOnly,
+      gold:entry.gold ? Math.round(roll(...entry.gold) * goldMultiplier) : undefined, questOnly:!!entry.questOnly,
       source:monster.def.id,
-      rareBossBurst:!!monster.def.rank && chance <= 0.02, ready:now + 550, expires:now + 60000,
+      rareBossBurst:!!monster.def.rank && sharedDropOdds(entry, 1) <= 0.02, ready:now + 550, expires:now + 60000,
     });
   }
   while (drops.size > 180) drops.delete(drops.keys().next().value);
