@@ -16250,7 +16250,9 @@ function rankTag(d) {
   return d.rank ? `<span class="rtag" style="background:${d.rank === 'boss' ? '#ff8a8a' : '#ffc46b'}">${d.rank === 'boss' ? 'BOSS' : 'MINI-BOSS'}</span>` : '';
 }
 function renderMonsterTab(p, R) {
-  const ids = monsterOrder();
+  const query=UI.pedia.query||'';
+  const ids = monsterOrder().filter(id=>!query || (monState(p,id)!=='unknown' && MONSTERS[id].name.toLowerCase().includes(query)));
+  if (!ids.length) return '<p class="pedia-empty">No recorded monsters match that search.</p>';
   if (!ids.includes(UI.pedia.mon)) UI.pedia.mon = ids[0];
   const list = ids.map(id => {
     const d = MONSTERS[id], st = monState(p, id);
@@ -16322,8 +16324,10 @@ function itemOrder() {
 }
 function renderItemTab(p, R) {
   const all = itemOrder();
-  const ids = all.filter(id => UI.pedia.cat === 'all' || itemTab(ITEMS[id]) === UI.pedia.cat);
-  if (!all.includes(UI.pedia.item)) UI.pedia.item = ids[0];
+  const query=UI.pedia.query||'';
+  const ids = all.filter(id => (UI.pedia.cat === 'all' || itemTab(ITEMS[id]) === UI.pedia.cat) &&
+    (!query || (R.seen[id] && ITEMS[id].name.toLowerCase().includes(query))));
+  if (!ids.includes(UI.pedia.item)) UI.pedia.item = ids[0];
   const cats = ITEM_CATS.map(([c, l]) => {
     const pool = all.filter(id => c === 'all' || itemTab(ITEMS[id]) === c);
     return `<button class="mini-btn${UI.pedia.cat === c ? ' play' : ''}" data-pcat="${c}">${l} ${pool.filter(id => R.seen[id]).length}/${pool.length}</button>`;
@@ -16334,8 +16338,8 @@ function renderItemTab(p, R) {
       ? `<div class="slot r-${it.rarity}${sel}" data-pitem="${id}" data-item="${id}" data-ctx="pedia"><img src="${getItemIconURL(id)}" alt=""></div>`
       : `<div class="slot pq${sel}" data-pitem="${id}">?</div>`;
   }).join('');
-  return `<div class="pi-cats">${cats}</div><div class="pedia-body short"><div class="pedia-list"><div class="pi-grid" data-keep="itemgrid">${grid}</div></div>
-    <div class="pedia-detail" data-keep="itemdet">${itemDetail(p, R, UI.pedia.item)}</div></div>`;
+  return `<div class="pi-cats">${cats}</div><div class="pedia-body short"><div class="pedia-list"><div class="pi-grid" data-keep="itemgrid">${grid}</div>${ids.length?'':'<p class="pedia-empty">No discovered items match.</p>'}</div>
+    <div class="pedia-detail" data-keep="itemdet">${UI.pedia.item?itemDetail(p,R,UI.pedia.item):''}</div></div>`;
 }
 function itemSources(p, R, id) {
   const out = [];
@@ -16380,8 +16384,14 @@ function renderAchTab(p, R) {
   const got = ACHIEVEMENTS.filter(a => R.ach[a.id]).length, pts = achPoints(R);
   let h = `<div class="ach-head"><div><b>🏆 ${got} / ${ACHIEVEMENTS.length}</b> unlocked · <b>${fmt(pts)}</b> / ${fmt(ACH_TOTAL_PTS)} points</div>
     <div class="q-bar"><div style="width:${got / ACHIEVEMENTS.length * 100}%"></div></div></div><div class="ach-list" data-keep="achlist">`;
+  const {achCategory='all',achStatus='all'}=UI.pedia;
+  let results=0;
   for (const [cat, label] of ACH_CATS) {
-    const list = ACHIEVEMENTS.filter(a => a.cat === cat);
+    if(achCategory!=='all' && achCategory!==cat)continue;
+    const list=ACHIEVEMENTS.filter(a=>a.cat===cat &&
+      (achStatus==='all'||(achStatus==='earned'?!!R.ach[a.id]:!R.ach[a.id])));
+    if(!list.length)continue;
+    results+=list.length;
     h += `<div class="ach-cat">${label} · ${list.filter(a => R.ach[a.id]).length}/${list.length}</div>`;
     for (const a of list) {
       const done = !!R.ach[a.id], secret = a.hidden && !done;
@@ -16394,7 +16404,7 @@ function renderAchTab(p, R) {
       </div></div>`;
     }
   }
-  return h + '</div>';
+  return h+(results?'':'<p class="pedia-empty">No achievements match these filters.</p>')+'</div>';
 }
 
 /* --- Statistics tab --- */
@@ -16551,11 +16561,11 @@ function openPedia(tab) {
   document.getElementById('btn-pedia').addEventListener('click', () => toggleWindow('win-pedia'));
   document.getElementById('pedia-tabs').addEventListener('click', e => {
     const b = e.target.closest('[data-ptab]');
-    if (b) { UI.pedia.tab = b.dataset.ptab; GameAudio.play('ui'); renderPedia(); }
+    if (b) { if(UI.pedia.tab!==b.dataset.ptab)UI.pedia.query=''; UI.pedia.tab = b.dataset.ptab; GameAudio.play('ui'); renderPedia(); }
   });
   document.getElementById('pedia-content').addEventListener('click', e => {
     const go = e.target.closest('[data-pmon-go]');
-    if (go) { UI.pedia.tab = 'mon'; UI.pedia.mon = go.dataset.pmonGo; GameAudio.play('ui'); renderPedia(); return; }
+    if (go) { UI.pedia.query=''; UI.pedia.tab = 'mon'; UI.pedia.mon = go.dataset.pmonGo; GameAudio.play('ui'); renderPedia(); return; }
     const m = e.target.closest('[data-pmon]');
     if (m) { UI.pedia.mon = m.dataset.pmon; GameAudio.play('talk'); renderPedia(); return; }
     const c = e.target.closest('[data-pcat]');
@@ -18851,7 +18861,7 @@ function setBarsMin(min) {
   inp.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== inp) closeChat(); }, 120));
   // Enter opens the chat (when not talking to an NPC or typing elsewhere)
   window.addEventListener('keydown', e => {
-    if (e.key !== 'Enter' || CHAT.open) return;
+    if (e.key !== 'Enter' || CHAT.open || e.target?.closest?.('#key-strip')) return;
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
     if (game.state !== 'playing' || game.dialogue || !game.player) return;
     if (!document.getElementById('confirm').classList.contains('hidden')) return;
@@ -25215,6 +25225,165 @@ netHandle=function(msg) {
     const text=m.exposed>0?'Exposed · '+Math.ceil(m.exposed)+'s':
       m.flankReady&&m.cast?(m.flank==null?'Flank now · skills from both sides':m.flank===NET.id?'Partner: strike from the other side':'Strike from the opposite side'):'';
     if(text)drawNameTag(ctx,m.x,m.y-m.def.h-82,text,'#382844','#ffdb79');
+  };
+})();
+</script>
+
+<style>
+#key-strip.rows{flex-direction:row;align-items:center;gap:12px;padding:5px 10px}
+#key-strip:focus-visible{outline:2px solid #ffe29a}
+#win-menu .menu-nav{display:flex;gap:5px}
+#win-menu>.win-body{display:block;max-height:480px}
+#win-menu [data-menu-panel]{padding:13px;margin:0}
+#win-menu .menu-btns{margin:12px 0 6px}
+#win-menu .slider-row{margin:9px 0}
+#menu-party .party-note{margin:8px 0;color:#624b5d}
+#menu-save-info{padding:8px 10px;background:#f9f1df;border-radius:6px}
+#win-help .help-body{max-height:510px;overflow:auto}
+.guide-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.guide-section{padding:10px 12px;border:1px solid #d9c5aa;border-radius:8px;background:#fff8eb}
+.guide-section h4{margin:0 0 6px;color:#624271;font-size:14px}
+.guide-section p{margin:0;line-height:1.5}
+.guide-section ul{margin:0;padding-left:17px;line-height:1.55}
+.guide-section kbd{white-space:nowrap}
+#pedia-tools{display:flex;align-items:center;gap:8px;padding:8px 12px 0}
+#pedia-tools label{display:flex;align-items:center;gap:5px;color:#5f435e;font-size:12px}
+#pedia-tools input,#pedia-tools select{font:inherit;color:#3e2a46;padding:4px 6px;border:1px solid #ac93ad;border-radius:5px;background:#fffbf0}
+.pedia-empty{padding:10px;color:#654d68;grid-column:1/-1}
+</style>
+<script>
+(()=>{
+  const get=id=>document.getElementById(id);
+  const strip=get('key-strip');
+  strip.replaceChildren();
+  strip.setAttribute('role','button');
+  strip.setAttribute('tabindex','0');
+  strip.setAttribute('aria-label','Open game controls');
+  strip.insertAdjacentHTML('afterbegin','<span><kbd>Z</kbd> Attack</span><span><kbd>K</kbd> Skills</span><span><kbd>Enter</kbd> Chat</span><span><kbd>H</kbd> Help</span>');
+  strip.addEventListener('keydown',e=>{
+    if(e.key!=='Enter' && e.key!==' ')return;
+    e.preventDefault();e.stopPropagation();openHelp('controls');
+  });
+
+  const menu=get('win-menu'), menuBody=menu.querySelector('.win-body');
+  const [gamePanel,settingsPanel]=menu.querySelectorAll('.menu-settings > .menu-sec');
+  const partyPanel=get('menu-party');
+  const menuPanels=[gamePanel,settingsPanel,partyPanel];
+  ['saves','settings','party'].forEach((tab,i)=>menuPanels[i].dataset.menuPanel=tab);
+  menuBody.prepend(gamePanel,settingsPanel);
+  menu.querySelector('.menu-settings').remove();
+  menuBody.insertAdjacentHTML('beforebegin','<nav class="tabs menu-nav" aria-label="Menu sections"><button class="tab" data-menu-tab="saves">Game &amp; Saves</button><button class="tab" data-menu-tab="settings">Settings</button><button class="tab" data-menu-tab="party">Multiplayer</button></nav>');
+  const selectMenu=tab=>{
+    for(const panel of menuPanels)panel.classList.toggle('hidden',panel.dataset.menuPanel!==tab);
+    for(const button of menu.querySelectorAll('[data-menu-tab]')){
+      const active=button.dataset.menuTab===tab;
+      button.classList.toggle('active',active);
+      button.setAttribute('aria-pressed',String(active));
+    }
+  };
+  menu.querySelector('.menu-nav').addEventListener('click',e=>{
+    const tab=e.target.closest('[data-menu-tab]')?.dataset.menuTab;
+    if(tab){selectMenu(tab);GameAudio.play('ui');}
+  });
+  selectMenu('saves');
+  get('party-badge').addEventListener('click',()=>selectMenu('party'));
+  gamePanel.querySelector('h4').textContent='Character save';
+  gamePanel.querySelector('.small:not(button)').textContent='Use Saves to switch characters or export a backup. Sign in through Account on a configured host to sync saves between devices.';
+  get('btn-save').textContent='Save now';
+  get('btn-saves').textContent='Manage saves';
+  get('btn-newgame').textContent='Save and return to title';
+  settingsPanel.querySelector('h4').textContent='Audio & display';
+  partyPanel.querySelector('h4').textContent='Players on this server';
+  partyPanel.querySelector('.party-note').textContent='Bosses, field events, and Community Centre progress are shared. Visit a town to trade with a nearby player.';
+
+  const guide=get('win-help');
+  guide.querySelector('.tabs').innerHTML=[
+    ['start','Start here'],['controls','Controls'],['items','Gear'],['classes','Jobs'],['quests','Progress'],['world','Co-op & world'],
+  ].map(([id,label],i)=>'<button class="tab'+(i?'':' active')+'" data-tab="'+id+'">'+label+'</button>').join('');
+  const card=(title,body)=>'<section class="guide-section"><h4>'+title+'</h4>'+body+'</section>';
+  const page=(id,cards,extra='')=>'<div class="tab-page'+(id==='start'?'':' hidden')+'" data-page="'+id+'"><div class="guide-grid">'+cards.join('')+'</div>'+extra+'</div>';
+  const paragraph=text=>'<p>'+text+'</p>';
+  const list=items=>'<ul>'+items.map(text=>'<li>'+text+'</li>').join('')+'</ul>';
+  const skills=SKILL_KEYS.join(' · ');
+  guide.querySelector('.help-body').innerHTML=
+    page('start',[
+      card('First quests',paragraph('Talk to Mallory near the Gwen Town entrance or Guard Xian Fong near the Green Fields portal. Press <kbd>↑</kbd> to talk or enter a portal. Yellow exclamation marks point to quests.')),
+      card('First fight',paragraph('Head into Green Fields and press <kbd>Z</kbd> near a Blue Blob. Walk over drops to collect them. Use potions from <kbd>1–4</kbd> and check your quest log with <kbd>Q</kbd>.')),
+      card('Spend your points',paragraph('Open <kbd>P</kbd> for ability points and <kbd>K</kbd> for skills. Learn a skill, then bind it to an attack hotkey.')),
+      card('Find the next area',paragraph('Open <kbd>M</kbd> to see the route and its requirements. Follow quests for access to Rocky Cliffs, Harbour City, and later regions.')),
+    ])+
+    page('controls',[
+      card('Movement',list(['<kbd>←</kbd> <kbd>→</kbd> Move','<kbd>Space</kbd> Jump. After choosing a class, press again in the air to double jump.','<kbd>↑</kbd> <kbd>↓</kbd> Climb. <kbd>↓ + Space</kbd> Drop through a platform.'])),
+      card('Combat and chat',list(['<kbd>Z</kbd> Basic attack','<kbd>'+skills+'</kbd> Use bound skills','<kbd>1–4</kbd> Quick slots. Potions share a 10-second cooldown.','<kbd>Enter</kbd> Chat. <kbd>Esc</kbd> Close chat or windows.'])),
+      card('Character windows',list(['<kbd>I</kbd> Bag · <kbd>E</kbd> Equipment · <kbd>P</kbd> Stats','<kbd>K</kbd> Skills · <kbd>Q</kbd> Quests · <kbd>M</kbd> World map','<kbd>O</kbd> Menu · <kbd>J</kbd> Gwenpedia · <kbd>Y</kbd> Achievements · <kbd>T</kbd> Titles','<kbd>N</kbd> Bounties · <kbd>H</kbd> Help'])),
+      card('Inventory and dialogue',list(['Double-click gear to equip it. Hover for details. Drag skills onto the hotbar.','<kbd>↑</kbd> Talk or enter a portal. During dialogue, use <kbd>↑</kbd> and <kbd>↓</kbd> to select a reply and <kbd>Enter</kbd> to confirm.'])),
+    ],'<label class="opt"><input type="checkbox" id="opt-keystrip" checked> Show shortcut hints at the top</label>')+
+    page('items',[
+      card('Gear and quality',paragraph('Weapon attack drives much of your damage. Crafted weapons gain an attack bonus on top of their quality roll. Strong weapons can finish ordinary on-level enemies with an opening critical hit.')),
+      card('Workshops and blueprints',paragraph('Bring materials and gold to the crafter in the appropriate region. Regional workshops cover a limited level range. Use dropped blueprints to learn recipes for rarer gear.')),
+      card('Friendships and bands',paragraph('Complete NPC favors to earn hearts. Some merchants offer discounts at 3 and 6 hearts, reserved stock at 6, and a wearable friendship band at 10. Some characters share a private conversation at 6 hearts.')),
+      card('Find equipment and materials',paragraph('Open Gwenpedia with <kbd>J</kbd>. Items shows sources and recipes. Monsters shows locations and attack patterns as you discover them.')),
+    ])+
+    page('classes',[
+      card('Level 10',paragraph('Choose Warrior, Ranger, Mage, or Rogue with Instructor Wee Long in Gwen Town.')),
+      card('Level 30',paragraph('Follow The Second Path to Samuel the Wise at Summit Outpost. Complete his trial to choose your second job.')),
+      card('Level 60+',paragraph('Return to Wee Long and complete the level-60 Trial of Mastery to unlock third-job skills and Lanternbough. Open <kbd>K</kbd> and select <b>Lv. 60+</b> to learn your active skills and passives.')),
+      card('Combat roles',list(['Warriors taunt and absorb hits.','Rogues deal extra damage from behind.','Mages can hit groups of enemies.','Rangers attack from range and can stun, poison, or push enemies.'])),
+    ])+
+    page('quests',[
+      card('Quests and bounties',paragraph('Use <kbd>Q</kbd> to track objectives. Press <kbd>N</kbd> to check bounties and visit a town board to claim finished ones.')),
+      card('Field events and dungeons',paragraph('Field events have a shared objective in co-op. Contribute before the timer runs out to earn EXP. Dungeon Masters in Lanternbough and Tidewatch offer longer expeditions.')),
+      card('Achievements and titles',paragraph('Press <kbd>Y</kbd> to track milestones and <kbd>T</kbd> to equip an earned title. Some titles grant bonuses while worn.')),
+      card('Saving and accounts',paragraph('Open <kbd>O</kbd> for saves and backups. On a configured host, sign in through Account to keep your character across devices. Save your recovery code when you register.')),
+    ])+
+    page('world',[
+      card('Community Centre',paragraph('Enter from Gwen Town. Use the Restoration Board to donate materials toward shared repairs. Contributors earn gold and can unlock the Town Builder title.')),
+      card('Windlass Walk and Night Market',paragraph('Windlass Walk starts at the far end of the Community Centre. Two players work the crank and ride the lift. Restore the Pantry and Workshop to unlock the two-player Harbour Night Market.')),
+      card('Co-op boss fights',paragraph('Bosses scale HP by the players in the area. Watch the warning zones for fast special attacks. Two players can interrupt a boss by landing skills from opposite sides during the wind-up.')),
+      card('The world beyond Gwen Town',paragraph('Follow the world map through the harbour, mountains, Nimbus Town, and Toyland. After the level-60 trial, Lanternbough opens the route to the level 60–100 regions.')),
+    ])+
+    '<div class="help-foot"><button class="btn-primary small" id="help-ok">Close guide</button></div>';
+
+  for(const achievement of [
+    A('trustedFriend','quest','♥','In Confidence','Reach six hearts with any NPC.',25,6,p=>Math.max(0,...Object.values(p.flags.friendship||{}).map(bond=>bond.completed||0))),
+    A('windlassDiscovery','adventure','◆','Balcony Treasure','Collect the treasure on Windlass Walk.',35,1,p=>Number(!!p.flags.windlassTreasure)),
+    A('nightMarketHost','quest','✦','A Night at the Harbour','Complete a Harbour Night Market run and collect your earnings.',40,1,p=>Number(Object.values(p.flags.community?.marketPaid||{}).some(gold=>gold>0))),
+  ]){
+    ACHIEVEMENTS.push(achievement);
+    ACH_BY_ID[achievement.id]=achievement;
+    ACH_TOTAL_PTS+=achievement.pts;
+  }
+
+  const pedia=get('win-pedia');
+  const tabs=pedia.querySelector('#pedia-tabs');
+  for(const tab of tabs.querySelectorAll('[data-ptab]')){
+    const label={mon:'Monsters',item:'Items',ach:'Achievements',stats:'Journal',title:'Titles'}[tab.dataset.ptab];
+    if(label)tab.firstChild.textContent=label;
+  }
+  const search='<label id="pedia-search-label">Search <input type="search" id="pedia-search" placeholder="Name" maxlength="48"></label>';
+  const categories=ACH_CATS.map(([id,label])=>'<option value="'+id+'">'+escapeHTML(label.replace(/^[^A-Za-z]+/,''))+'</option>').join('');
+  tabs.insertAdjacentHTML('afterend','<div id="pedia-tools" class="hidden">'+search+
+    '<label class="hidden" id="pedia-category-label">Category <select id="pedia-category"><option value="all">All categories</option>'+categories+'</select></label>'+
+    '<label class="hidden" id="pedia-status-label">Status <select id="pedia-status"><option value="all">All</option><option value="earned">Earned</option><option value="open">In progress</option></select></label></div>');
+  const tools=get('pedia-tools'), input=get('pedia-search'), checklist=get('boss-checklist-open');
+  tools.appendChild(checklist);
+  input.addEventListener('input',()=>{UI.pedia.query=input.value.trim().toLowerCase();renderPedia();});
+  get('pedia-category').addEventListener('change',e=>{UI.pedia.achCategory=e.target.value;renderPedia();});
+  get('pedia-status').addEventListener('change',e=>{UI.pedia.achStatus=e.target.value;renderPedia();});
+  for(const control of tools.querySelectorAll('input,select'))control.addEventListener('keydown',e=>{
+    if(e.key!=='Escape')e.stopPropagation();
+  });
+  const previousPedia=renderPedia;
+  renderPedia=function(){
+    previousPedia.apply(this,arguments);
+    if(pedia.classList.contains('hidden'))return;
+    const tab=UI.pedia.tab, searching=tab==='mon'||tab==='item', ach=tab==='ach';
+    tools.classList.toggle('hidden',!game.player||(!searching&&!ach));
+    get('pedia-search-label').classList.toggle('hidden',!searching);
+    get('pedia-category-label').classList.toggle('hidden',!ach);
+    get('pedia-status-label').classList.toggle('hidden',!ach);
+    checklist.classList.toggle('hidden',tab!=='mon');
+    if(input.value.trim().toLowerCase()!==(UI.pedia.query||''))input.value=UI.pedia.query||'';
   };
 })();
 </script>
