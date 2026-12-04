@@ -23736,8 +23736,7 @@ const ENDGAME_MAPS = JSON.parse(document.getElementById('endgame-data').textCont
   skillJobOk = function (p,sk) {
     return priorSkillJobOk(p,sk) && (!sk.thirdJob || trialDone(p));
   };
-  const priorExp = expToNext;
-  expToNext = level => Math.ceil(priorExp(level) * 1.25);
+   // Keep the v1.6 EXP curve unchanged; do not apply an additional multiplier.
   for (const quest of Object.values(QUESTS)) {
     if (!(quest.rewards?.exp > 0)) continue;
     const previousXP = quest.epic ? quest.rewards.exp : Math.round(quest.rewards.exp / 2);
@@ -24814,15 +24813,22 @@ const FAST_PACING_XP = [
   3685, 3992, 4151, 4470, 4798, 5177, 5503, 5806, 6085, 6391,
   6695, 6947, 7158, 7486, 7886, 8289, 8751, 9133, 9640, 9881,
 ];
-const rewardCurve=expToNext;
-expToNext=level=>2*rewardCurve(level);
+   // Increase the progression requirement after the beginner levels.
+   const progressionCurve = expToNext;
+   expToNext = level => {
+     const base = progressionCurve(level);
+     if (level >= 60) return Math.ceil(base * 2);
+     if (level >= 10) return Math.ceil(base * 1.5);
+     return base;
+   };
+    const rewardCurve = expToNext;
 for(const monster of Object.values(MONSTERS)) if(!monster.rank) monster.hp=Math.ceil(monster.hp*1.30);
 let soloEventToken=0, sharedHunt=null;
 function awardFieldXP(mapLevel) {
   const p=game.player;
   if (!p) return;
   if (p.level>=LEVEL_CAP) { showToast('Field event complete!','Maximum level reached'); saveGame(true); return; }
-  const xp=Math.max(1,Math.round(expToNext(Math.min(p.level,mapLevel,LEVEL_CAP-1))*.035));
+   const xp=Math.max(1,Math.round(expToNext(Math.min(p.level,mapLevel,LEVEL_CAP-1))*.035*2));
   gainExp(xp);
   showToast('Field event complete!', '+'+xp.toLocaleString()+' EXP');
   saveGame(true);
