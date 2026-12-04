@@ -8623,6 +8623,10 @@ function setQuickSlot(p, i, id) {
 const DROP_LIFETIME = 60;     // seconds before loot disappears
 const PICKUP_DELAY = 0.45;    // can't grab loot the instant it spawns
 
+function monsterDropChance(entry) {
+  return ITEMS[entry.item]?.effect?.tome ? entry.chance * 0.5 : entry.chance;
+}
+
 /** Roll a monster's drop table and throw the loot onto the ground. */
 function rollDrops(m) {
   const d = m.def;
@@ -8631,12 +8635,12 @@ function rollDrops(m) {
   let k = 0;
   for (const [index, e] of (d.drops || []).entries()) {
     if (e.questOnly && !questNeedsItem(game.player, e.item)) continue;
-    if (Math.random() >= e.chance) continue;
+    if (Math.random() >= monsterDropChance(e)) continue;
     const drop = { x: m.x, y: m.y - d.h * 0.6, landY: m.zone.y, minX, maxX, t: 0, landed: false, collect: -1, bob: rand(0, 6) };
     if (e.gold) drop.gold = Math.round(randInt(e.gold[0], e.gold[1]) * (1 + (buffTotals(game.player).goldFind || 0) / 100));
     else {
       drop.id = e.item; drop.qty = randInt(e.min || 1, e.max || 1);
-      const baseChance = d.baseDef?.drops?.[index]?.chance ?? e.chance;
+      const baseChance = monsterDropChance(d.baseDef?.drops?.[index] ?? e);
       drop.rareBossBurst = !!d.rank && Number.isFinite(baseChance) && baseChance > 0 && baseChance <= 0.02;
     }
     const side = k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2);
@@ -16300,7 +16304,7 @@ function monsterDetail(p, R, id) {
     if (!known && !seen) return `<div class="pd-drop unk"><span class="pd-q">?</span><span>???</span><em>?</em></div>`;
     const RR = RARITY[it.rarity];
     return `<div class="pd-drop" data-item="${e.item}" data-ctx="pedia"><img src="${getItemIconURL(e.item)}" alt="">
-      <span style="color:${RR.ui}">${it.name}${e.questOnly ? ' <i>(quest)</i>' : ''}</span><em>${known ? fmtPct(e.chance) : '?'}</em></div>`;
+        <span style="color:${RR.ui}">${it.name}${e.questOnly ? ' <i>(quest)</i>' : ''}</span><em>${known ? fmtPct(monsterDropChance(e)) : '?'}</em></div>`;
   }).join('');
   const nFound = (d.drops || []).filter(e => e.item && (found[e.item] || reveal)).length, nAll = (d.drops || []).filter(e => e.item).length;
   h += `<div class="stat-section">Drops · ${nFound} / ${nAll} recorded</div><div class="pd-drops">${drops}</div>`;
@@ -16347,7 +16351,7 @@ function itemSources(p, R, id) {
   if (mons.length) out.push(['👾 Dropped by', mons.map(m => {
     const known = monState(p, m) !== 'unknown';
     const e = MONSTERS[m].drops.find(x => x.item === id);
-    const pct = (R.dropsFound[m] || {})[id] || (R.kills[m] || 0) >= monTiers(MONSTERS[m])[2] ? ` (${fmtPct(e.chance)})` : '';
+      const pct = (R.dropsFound[m] || {})[id] || (R.kills[m] || 0) >= monTiers(MONSTERS[m])[2] ? ` (${fmtPct(monsterDropChance(e))})` : '';
     return known ? `<a class="plink" data-pmon-go="${m}">${MONSTERS[m].name}</a>${pct}` : '???';
   }).join(', ')]);
   const shops = Object.values(NPCS).filter(n => n.shop && n.shop.items.includes(id));
@@ -20088,7 +20092,13 @@ function netHandle(m) {
       break;
     case 'prof': {
       const r = NET.remotes.get(m.id);
-      if (r) { r.level = Math.round(+m.level || r.level); r.job = String(m.job || r.job); r.look = safeLook(m.look); r.weapon = safeWeapon(m.weapon); }
+      if (r) {
+        r.level = Math.round(+m.level || r.level);
+        r.job = String(m.job || r.job);
+        if (typeof m.subJob === 'string') r.subJob = m.subJob;
+        r.look = safeLook(m.look);
+        r.weapon = safeWeapon(m.weapon);
+      }
       break;
     }
     case 'pos':
@@ -20126,6 +20136,7 @@ function addRemote(p) {
   const st = p.st || {};
   NET.remotes.set(p.id, {
     remote: true, id: p.id, name: safeName(p.name), level: Math.round(+p.level || 1), job: String(p.job || 'beginner'),
+    subJob: typeof p.subJob === 'string' ? p.subJob : '',
     look: safeLook(p.look), weapon: safeWeapon(p.weapon),
     map: st.map || '', x: +st.x || 0, y: +st.y || 0, tx: +st.x || 0, ty: +st.y || 0, facing: st.f === -1 ? -1 : 1,
     st: st.s || 'stand', atk: null, anim: '', hpPct: Number.isFinite(st.hp) ? clamp(st.hp, 0, 100) : 100, guard: !!st.guard, h: 60, t: Math.random() * 5, seen: game.time,
@@ -20682,7 +20693,9 @@ if (NET_CAN) netConnect();
     const html = [...NET.remotes.values()].map(r => {
       const map = MAPS[r.map];
       const hp = map ? (r.hpPct > 0 ? `${Math.round(r.hpPct)}% HP` : 'Down') : '';
-      return `<div class="teammate-row"><strong>${escapeHTML(r.name)}</strong>${hp ? ` / ${hp}` : ''}<br><span>${map ? escapeHTML(map.name) : 'Joining...'}</span></div>`;
+      const job = [r.subJob, r.job].find(id => Object.hasOwn(CLASSES, id));
+      const className = CLASSES[job]?.name || CLASSES.beginner.name;
+      return `<div class="teammate-row"><strong>${escapeHTML(r.name)}</strong>${hp ? ` / ${hp}` : ''}<br><span>Lv. ${r.level} ${escapeHTML(className)}</span><br><span>${map ? escapeHTML(map.name) : 'Joining...'}</span></div>`;
     }).join('');
     if (roster.dataset.roster !== html) { roster.dataset.roster = html; roster.innerHTML = html; }
   };
@@ -24823,8 +24836,8 @@ const rewardCurve = level => {
 };
 expToNext = level => {
   const previousRequirement = rewardCurve(level);
-  if (level >= 10 && level < 30) return Math.ceil(previousRequirement * 0.7);
-  if (level >= 30 && level < 60) return Math.ceil(previousRequirement * 0.8);
+  if (level >= 10 && level < 30) return Math.ceil(Math.ceil(previousRequirement * 0.7) * 0.8);
+  if (level >= 30 && level < 60) return Math.ceil(Math.ceil(previousRequirement * 0.8) * 0.8);
   return previousRequirement;
 };
 for(const monster of Object.values(MONSTERS)) if(!monster.rank) monster.hp=Math.ceil(monster.hp*1.30);

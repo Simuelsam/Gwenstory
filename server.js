@@ -162,7 +162,7 @@ wss.on('connection', ws => {
     else if (m.t === 'partyPing') { if (ws.partyTools) placePartyPing(p, m); }
     else if (m.t === 'mapUltimate') { castMapUltimate(p,m); }
     else if (m.t === 'mobAttack') { hitMob(p,m); } else if (m.t === 'prof') {
-      Object.assign(p,profile(m)); broadcast({t:'prof',id:p.id,level:p.level,job:p.job,look:p.look,weapon:p.weapon},ws); party();
+      Object.assign(p,profile(m)); broadcast({t:'prof',id:p.id,level:p.level,job:p.job,subJob:p.subJob,look:p.look,weapon:p.weapon},ws); party();
     } else if (m.t === 'chat') {
       const text = clean(m.text); if (text) broadcast({t:'chat',id:p.id,name:p.name,text},ws);
     } else if (m.t === 'emote') {
