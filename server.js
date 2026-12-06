@@ -188,7 +188,23 @@ wss.on('connection', ws => {
       })) });
       return;
     }
-    if (m.t === 'lootPickup') { claimSharedLoot(p, m); return; }
+    if (m.t === 'lootPickup') {
+      if (Array.isArray(m.claims)) {
+        const awards = [];
+        const seen = new Set();
+        for (const claim of m.claims.slice(0, 24)) {
+          if (!claim || !Number.isSafeInteger(claim.id) || seen.has(claim.id)) continue;
+          seen.add(claim.id);
+          const award = claimSharedLoot(p, { map:m.map, id:claim.id, capacity:claim.capacity });
+          if (award) awards.push(award);
+        }
+        send(ws, { t:'lootAwards', request:m.request, awards });
+      } else {
+        const award = claimSharedLoot(p, m);
+        if (award) send(ws, { t:'lootAward', ...award });
+      }
+      return;
+    }
     if (m.t === 'leave') { leave(ws); return; }
     if (m.t === 'st') {
       const map = clean(m.map,64), oldMap = p.st.map; if(!Object.hasOwn(MAPS,map) || (MASTERY_MAP_ACCESS[map] || 0) > num(m.masteryAccess,0,3) || !allowDungeonMap(p,map))return; p.masteryAccess=num(m.masteryAccess,0,3);
@@ -585,9 +601,16 @@ function rollSharedLoot(world, monster, eligible, flankBonus) {
       level >= 40 ? 'magmaIngot' : level >= 20 ? 'crystalShard' : 'rockFragment';
     table.push({ item, chance: 1 });
   }
-  const platform = world.map.platforms.find(p => p.y === monster.zone.y && p.x <= monster.x && p.x + p.w >= monster.x);
-  const left = platform?.x ?? monster.zone.x1;
-  const right = platform ? platform.x + platform.w : monster.zone.x2;
+  const { x1, x2, y } = monster.zone;
+  const platform = world.map.platforms
+    .filter(p => p.y === y && p.x <= x2 && p.x + p.w >= x1)
+    .sort((a,b) => Math.abs(monster.x - clamp(monster.x,a.x,a.x+a.w)) -
+      Math.abs(monster.x - clamp(monster.x,b.x,b.x+b.w)))[0] ||
+    world.map.platforms.filter(p => p.y >= y && p.x <= monster.x && monster.x <= p.x + p.w)
+      .sort((a,b) => a.y - b.y)[0];
+  const margin = platform ? Math.min(12, platform.w / 2) : 0;
+  const left = platform ? platform.x + margin : x1;
+  const right = platform ? platform.x + platform.w - margin : x2;
   const bossPartySize = monster.def.rank === 'boss' ? clamp(eligible.length, 1, MAX) : 1;
   const goldMultiplier = 1 + 0.5 * (bossPartySize - 1);
   let count = 0;
@@ -600,11 +623,11 @@ function rollSharedLoot(world, monster, eligible, flankBonus) {
     count++;
     const roll = (min, max) => Math.floor(rand(min, max + 1));
     drops.set(id, {
-      id, x:clamp(monster.x + offset * 27, left, right), y:monster.zone.y,
+      id, x:clamp(monster.x + offset * 27, left, right), y:platform?.y ?? y,
       item:entry.item, qty:entry.item ? roll(entry.min || 1, entry.max || 1) : undefined,
       gold:entry.gold ? Math.round(roll(...entry.gold) * goldMultiplier) : undefined, questOnly:!!entry.questOnly,
       source:monster.def.id,
-      rareBossBurst:!!monster.def.rank && sharedDropOdds(entry, 1) <= 0.02, ready:now + 550, expires:now + 60000,
+      rareBossBurst:!!monster.def.rank && sharedDropOdds(entry, 1) <= 0.02, expires:now + 60000,
     });
   }
   while (drops.size > 180) drops.delete(drops.keys().next().value);
@@ -616,13 +639,13 @@ function claimSharedLoot(player, message) {
   const now = Date.now();
   const drops = sharedLootList(world, now);
   const drop = drops.get(message.id);
-  if (!drop || now < drop.ready || Math.abs(state.x-drop.x)>32 || Math.abs(state.y-drop.y)>80) return;
+  if (!drop || Math.abs(state.x-drop.x)>32 || Math.abs(state.y-drop.y)>80) return;
   if (drop.questOnly && !player.questLoot?.includes(drop.item)) return;
   const qty = drop.item ? Math.min(drop.qty, Math.floor(num(message.capacity, 0, 10000))) : undefined;
   if (drop.item && !qty) return;
   if (drop.item && qty < drop.qty) drop.qty -= qty;
   else drops.delete(drop.id);
-  send(player.socket, { t:'lootAward', id:drop.id, map:world.id, item:drop.item, qty, gold:drop.gold, source:drop.source });
+  return { id:drop.id, map:world.id, item:drop.item, qty, gold:drop.gold, source:drop.source };
 }
 function snapshot(w){return {t:'world',map:w.id,field:fieldStatus(w),party:w.party,mobs:w.monsters.map(wireMob),shots:w.enemyShots.map(s=>({x:s.x,y:s.y,vx:s.vx,vy:s.vy,r:s.r,color:s.color,life:s.life,t:s.t,floor:s.floor,rain:s.rain})),effects:w.effects.splice(0),loot:[...sharedLootList(w).values()]};}
 function syncParty(w){const n=Math.max(1,mapPlayers(w.id).length);if(w.party!==n){w.party=n;for(const m of w.monsters)scaleMonster(m,n);}}

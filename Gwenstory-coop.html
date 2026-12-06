@@ -8664,11 +8664,13 @@ function updateDrops(dt) {
   const p = game.player;
   const canPick = p && game.state === 'playing' && !game.transition;
   const pb = p ? playerBox(p) : null;
+  const nearbyShared = [];
   if (pb) { pb.x1 -= 10; pb.x2 += 10; pb.y2 += 6; }
   for (const d of game.drops) {
     d.t += dt;
     if (d.sharedId) {
-      if (canPick && pb.x1 < d.x && pb.x2 > d.x && pb.y1 < d.y && pb.y2 > d.y - 10) requestSharedLoot(p, d);
+      if (canPick && p.hp > 0 && !game.dialogue && Math.abs(p.x - d.x) <= 31 &&
+          d.y >= pb.y1 && d.y <= pb.y2 + 10) nearbyShared.push(d);
       continue;
     }
     if (d.collect >= 0) {
@@ -8691,9 +8693,15 @@ function updateDrops(dt) {
     if (canPick && d.t > PICKUP_DELAY && pb.x1 < d.x && pb.x2 > d.x && pb.y1 < d.y && pb.y2 > d.y - 10) tryPickup(p, d);
   }
   game.drops = game.drops.filter(d => (d.collect < 0 || d.collect < 0.25) && d.t < DROP_LIFETIME);
+  if (nearbyShared.length) requestSharedLoot(p, nearbyShared);
 }
 
 let _fullWarnAt = -10;
+function warnLootBagFull(item) {
+  if (game.time - _fullWarnAt <= 3) return;
+  addLog(`Your ${INV_TABS.find(t => t.id === itemTab(item)).name} tab is full!`, 'warn');
+  _fullWarnAt = game.time;
+}
 function tryPickup(p, d) {
   if (d.gold) {
     p.gold += d.gold;
@@ -8703,7 +8711,7 @@ function tryPickup(p, d) {
     const it = ITEMS[d.id];
     const got = addItem(p, d.id, d.qty);
     if (got <= 0) {
-      if (game.time - _fullWarnAt > 3) { addLog(`Your ${INV_TABS.find(t => t.id === itemTab(it)).name} tab is full!`, 'warn'); _fullWarnAt = game.time; }
+      warnLootBagFull(it);
       return;
     }
     d.qty -= got;
@@ -8716,21 +8724,47 @@ function tryPickup(p, d) {
   d.collect = 0;
 }
 
-let lastLootRequest = 0;
-let lootRequestOwner = null;
-function requestSharedLoot(player, drop) {
+let nextLootRequest = 0;
+let pendingLootRequest = null;
+let lootRetryAt = 0;
+function requestSharedLoot(player, nearby) {
   const now = performance.now();
-  if (!NET.joined || now - lastLootRequest < 180) return;
-  let capacity = 0;
-  if (drop.id) {
-    const item = ITEMS[drop.id];
-    capacity = player.inv[itemTab(item)].reduce((total, stack) =>
-      total + (!stack ? item.maxStack : stack.id === drop.id ? Math.max(0, item.maxStack - stack.qty) : 0), 0);
-    if (!capacity) return;
+  if (!NET.joined || pendingLootRequest || now < lootRetryAt) return;
+  const bags = new Map();
+  const claims = [];
+  for (const drop of nearby) {
+    let capacity = 0;
+    if (!drop.gold) {
+      const item = ITEMS[drop.id];
+      const tab = itemTab(item);
+      if (!bags.has(tab)) bags.set(tab, player.inv[tab].map(stack => stack ? { ...stack } : null));
+      const bag = bags.get(tab);
+      let left = drop.qty;
+      for (const stack of bag) {
+        if (!left) break;
+        if (stack?.id !== drop.id || stack.qty >= item.maxStack) continue;
+        const qty = Math.min(left, item.maxStack - stack.qty);
+        stack.qty += qty;
+        left -= qty;
+      }
+      for (let i = 0; i < bag.length && left > 0; i++) {
+        if (bag[i]) continue;
+        const qty = Math.min(left, item.maxStack);
+        bag[i] = { id:drop.id, qty };
+        left -= qty;
+      }
+      capacity = drop.qty - left;
+      if (!capacity) { warnLootBagFull(item); continue; }
+    }
+    claims.push({ id:drop.sharedId, capacity });
+    if (claims.length >= 24) break;
   }
-  lastLootRequest = now;
-  lootRequestOwner = player;
-  netSend({ t:'lootPickup', id:drop.sharedId, map:game.mapId, capacity });
+  if (!claims.length) return;
+  const request = ++nextLootRequest;
+  pendingLootRequest = { request, player };
+  // The WebSocket delivers this position before the pickup request.
+  netSend(netPresence(player));
+  netSend({ t:'lootPickup', request, map:game.mapId, claims });
 }
 
 function drawRareBossLootBurst(ctx, drop, y) {
@@ -20058,6 +20092,8 @@ function netConnect() {
   ws.onerror = () => { /* onclose follows */ };
 }
 function netClosed() {
+  pendingLootRequest = null;
+  lootRetryAt = 0;
   const wasOnline = NET.state === 'online';
   NET.ws = null; NET.joined = false; NET.remotes.clear(); NET.players = []; NET.online = 0;
   if (NET.state !== 'needKey') NET.state = 'connecting';
@@ -20439,14 +20475,23 @@ if (NET_CAN) netConnect();
   netHandle=function(m){
     if(m.t==='hi'){NET.historyBoard=m.historyBoard===1;NET.historyEntries=null;serverCoop=m.coop===1;oldNetHandle(m);if(!serverCoop)addLog('This is the old multiplayer server. Start the new co-op server.','warn');return;}
     if (m.t === 'leaderboard') { NET.historyEntries = Array.isArray(m.players) ? m.players.slice(0, 5) : []; return; }
-    if (m.t === 'lootAward') {
-      const p = lootRequestOwner;
-      if (!p || p !== game.player) return;
-      game.drops = game.drops.filter(drop => drop.sharedId !== m.id);
-      const award = { id:m.item, qty:m.qty, gold:m.gold, src:m.source, collect:-1 };
-      if (award.gold || Object.hasOwn(ITEMS, award.id)) {
+    if (m.t === 'lootAwards') {
+      if (!pendingLootRequest || pendingLootRequest.request !== m.request) return;
+      const p = pendingLootRequest.player;
+      pendingLootRequest = null;
+      if (p !== game.player) return;
+      const awards = Array.isArray(m.awards) ? m.awards : [];
+      if (!awards.length) lootRetryAt = performance.now() + 80;
+      const pickedUp = new Set();
+      for (const drop of awards) {
+        if (!drop.gold && !Object.hasOwn(ITEMS, drop.item)) continue;
+        if (drop.map === game.mapId) pickedUp.add(drop.id);
+        const award = { id:drop.item, qty:drop.qty, gold:drop.gold, src:drop.source, collect:-1 };
         tryPickup(p, award);
         if (award.id && award.qty > 0) (p.stash ||= []).push({ id:award.id, qty:award.qty });
+      }
+      if (awards.length) {
+        game.drops = game.drops.filter(drop => !pickedUp.has(drop.sharedId));
         saveGame(true);
       }
       return;
