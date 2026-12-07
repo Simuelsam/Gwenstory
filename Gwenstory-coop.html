@@ -993,6 +993,7 @@ window.addEventListener('error', function (e) {
             <label class="slider-row"><input type="checkbox" id="music-on"> 🎵 Music <input type="range" id="music-vol" min="0" max="100"></label>
             <label class="slider-row"><input type="checkbox" id="sfx-on"> 🔔 Effects <input type="range" id="sfx-vol" min="0" max="100"></label>
             <label class="slider-row"><input type="checkbox" id="show-duck-companion" checked> Show Duck Companion</label>
+            <button type="button" class="mini-btn fullscreen-option" data-fullscreen>Fullscreen</button>
           </div>
         </div>
       </div>
@@ -1353,6 +1354,7 @@ window.addEventListener('error', function (e) {
         <div class="title-buttons">
           <button class="btn-secondary" id="btn-title-saves">📂 Saves &amp; Import</button>
           <button class="btn-secondary" id="btn-howto">How to Play</button>
+          <button type="button" class="btn-secondary" data-fullscreen>Fullscreen</button>
         </div>
         <div class="controls-hint">
           <kbd>←</kbd><kbd>→</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>Z</kbd> attack &nbsp; <kbd>X</kbd><kbd>C</kbd><kbd>V</kbd><kbd>F</kbd><kbd>G</kbd><kbd>B</kbd> skills &nbsp; <kbd>↑</kbd> talk &nbsp; <kbd>M</kbd> map &nbsp; <kbd>H</kbd> help
@@ -25646,6 +25648,12 @@ netHandle=function(msg) {
 </script>
 <style>
   #touch-controls, .touch-only { display: none; }
+  #fullscreen-status {
+    position: fixed; bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+    z-index: 10000; width: max-content; max-width: 90vw; padding: 8px 12px; border-radius: 8px;
+    background: #1d2440; color: #fff6e3; font: 14px var(--ui-font); text-align: center; pointer-events: none;
+  }
+  #fullscreen-status:empty { display: none; }
   #game-root.touch-layout {
     inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     width: auto; height: auto; border-radius: 0; transform: none; container-type: size;
@@ -25653,6 +25661,7 @@ netHandle=function(msg) {
     --touch-gutter: 8px;
     --touch-stick: clamp(96px, 25cqw, 124px);
     --touch-slot: clamp(34px, 10cqw, 44px);
+    --touch-potion-slot: clamp(28px, 8cqw, 34px);
   }
   .touch-layout #game {
     position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
@@ -25717,11 +25726,24 @@ netHandle=function(msg) {
     --hotbar-slot-size: var(--touch-slot); --hotbar-icon-size: 24px;
   }
   #game-root.touch-layout.touch-playing:not(.touch-blocked, .touch-slots-off) #skillbar {
-    display: grid; grid-template-columns: repeat(5, var(--touch-slot)); right: var(--touch-gutter); bottom: 76px;
+    display: flex; align-items: center; right: var(--touch-gutter); bottom: 76px;
   }
   #game-root.touch-layout.touch-playing:not(.touch-blocked, .touch-slots-off) #quickslots {
-    display: flex; left: var(--touch-gutter); right: auto; bottom: calc(var(--touch-stick) + 16px);
+    display: flex; left: var(--touch-gutter); right: auto; bottom: calc(var(--touch-stick) + 31px);
+    --hotbar-slot-size: var(--touch-potion-slot); --hotbar-icon-size: 18px;
   }
+  .touch-layout #skillbar > .sk-slot { display: none; }
+  .touch-layout #skillbar[data-page="1"] > [data-mobile-page="1"],
+  .touch-layout #skillbar[data-page="2"] > [data-mobile-page="2"] { display: flex; }
+  .touch-layout #touch-skill-page {
+    justify-content: center; align-items: center; width: 42px; height: var(--touch-slot);
+    padding: 0; border: 1px solid #a5add4; border-radius: 8px;
+    background: #394568; color: #fff7dc; font: bold 12px var(--ui-font); touch-action: manipulation;
+  }
+  .touch-layout #touch-skill-page:active { background: #596893; }
+  .touch-layout #win-skills .sk-keys > [data-bind]:nth-child(n+9) { display: none; }
+  .touch-layout #win-skills .keyboard-skill-hint { display: none; }
+  .touch-layout .fullscreen-option { min-height: 40px; }
   .touch-layout :is(.sk-slot, .qs) { touch-action: manipulation; }
   .touch-layout :is(.sk-slot, .qs) .key { top: auto; left: 0; bottom: 0; padding: 0 3px; line-height: 12px; }
   .touch-layout.touch-blocked :is(#touch-combat, #touch-nav) { display: none; }
@@ -25764,7 +25786,6 @@ netHandle=function(msg) {
     .touch-layout #minimap { width: 100px; }
     .touch-layout #buff-bar { top: 178px; }
     .touch-layout #chat-log { bottom: 207px; }
-    #game-root.touch-layout.touch-playing:not(.touch-blocked, .touch-slots-off) #quickslots { bottom: 176px; }
     .touch-layout .dlg-portrait { display: none; }
     .touch-layout :is(.guide-grid, .cs-cards, .cs-panel.sub .cs-cards) { grid-template-columns: 1fr; }
   }
@@ -25787,6 +25808,7 @@ netHandle=function(msg) {
         <button type="button" data-open="btn-inv">Bag</button>
         <button type="button" data-open="btn-quests">Quests</button>
         <button type="button" data-open="btn-menu">Menu</button>
+        <button type="button" data-fullscreen data-fullscreen-compact>Fullscreen</button>
         <button type="button" id="touch-more-btn" aria-expanded="false" aria-controls="touch-more">More</button>
         <div id="touch-more" class="hidden">
           <button type="button" data-open="btn-skills">Skills</button>
@@ -25818,6 +25840,28 @@ netHandle=function(msg) {
   const actions = get('touch-actions');
   const more = get('touch-more');
   const moreButton = get('touch-more-btn');
+  const skillbar = get('skillbar');
+  skillbar.insertAdjacentHTML('beforeend', '<button type="button" id="touch-skill-page" class="touch-only"></button>');
+  const skillPageButton = get('touch-skill-page');
+  const skillsPerPage = 4;
+  const skillPageCount = 2;
+  const mobileSlotCount = skillsPerPage * skillPageCount;
+  let skillPage = 1;
+  skillbar.querySelectorAll('.sk-slot').forEach((slot, index) => {
+    if (index < mobileSlotCount) slot.dataset.mobilePage = String(Math.floor(index / skillsPerPage) + 1);
+  });
+  function showSkillPage() {
+    const next = skillPage % skillPageCount + 1;
+    skillbar.dataset.page = String(skillPage);
+    skillPageButton.textContent = `${skillPage}/${skillPageCount}`;
+    skillPageButton.title = `Show skills ${(next - 1) * skillsPerPage + 1}–${next * skillsPerPage}`;
+    skillPageButton.setAttribute('aria-label', `Skill page ${skillPage} of ${skillPageCount}. ${skillPageButton.title}`);
+  }
+  skillPageButton.addEventListener('click', () => {
+    skillPage = skillPage % skillPageCount + 1;
+    showSkillPage();
+  });
+  showSkillPage();
   const directionCodes = ['left', 'right', 'up', 'down'].map(action => KEYMAP[action][0]);
   let pointer = null;
   let enabled = false;
@@ -25933,7 +25977,10 @@ netHandle=function(msg) {
   get('dialogue').querySelector('.dlg-main').insertAdjacentHTML('beforeend', '<button type="button" id="touch-dlg-close" class="mini-btn touch-only">Close</button>');
   get('touch-dlg-close').addEventListener('click', e => { e.stopPropagation(); closeDialogue(); });
   const guide = root.querySelector('#win-help [data-page="controls"] .guide-grid');
-  guide?.insertAdjacentHTML('afterbegin', '<section class="guide-section touch-only"><div><h4>Touch controls</h4><p>Drag the joystick to move or climb. Hold down and tap Jump to drop through platforms. Tap Interact near NPCs or portals. Tap a skill or potion slot to use it.</p></div></section>');
+  guide?.insertAdjacentHTML('afterbegin', '<section class="guide-section touch-only"><div><h4>Touch controls</h4><p>Drag the joystick to move or climb. Hold down and tap Jump to drop through platforms. Tap Interact near NPCs or portals. Tap a skill or potion slot to use it. Tap the page button beside the skill slots to swap sets.</p></div></section>');
+  const skillHint = get('win-skills').querySelector('.inv-hint');
+  skillHint?.classList.add('keyboard-skill-hint');
+  skillHint?.insertAdjacentHTML('afterend', '<div class="inv-hint touch-only">Tap a slot key to assign a skill. The mobile hotbar shows four slots per page.</div>');
 
   const grid = get('inv-grid');
   grid.insertAdjacentHTML('afterend', `<div id="touch-item-actions" class="touch-only hidden">
@@ -25986,6 +26033,55 @@ netHandle=function(msg) {
     syncControls();
   };
   detectLayout();
+})();
+</script>
+<div id="fullscreen-status" role="status"></div>
+<script>
+(() => {
+  const target = document.documentElement;
+  const buttons = document.querySelectorAll('[data-fullscreen]');
+  const status = document.getElementById('fullscreen-status');
+  const current = () => document.fullscreenElement || document.webkitFullscreenElement;
+  let noticeTimer;
+
+  function showNotice(message) {
+    clearTimeout(noticeTimer);
+    status.textContent = message;
+    noticeTimer = setTimeout(() => { status.textContent = ''; }, 4000);
+  }
+
+  function updateFullscreen() {
+    const active = !!current();
+    for (const button of buttons) {
+      button.textContent = active ? (button.hasAttribute('data-fullscreen-compact') ? 'Exit full' : 'Exit fullscreen') : 'Fullscreen';
+      button.setAttribute('aria-label', active ? 'Exit fullscreen' : 'Enter fullscreen');
+    }
+    fitStage();
+  }
+
+  async function toggleFullscreen() {
+    const active = !!current();
+    const owner = active ? document : target;
+    const change = active
+      ? document.exitFullscreen || document.webkitExitFullscreen
+      : target.requestFullscreen || target.webkitRequestFullscreen;
+    if (!change) {
+      showNotice('Fullscreen is unavailable in this browser.');
+      return;
+    }
+    try {
+      await change.call(owner);
+      status.textContent = '';
+      updateFullscreen();
+    } catch {
+      showNotice('The browser could not switch fullscreen modes.');
+    }
+  }
+
+  for (const button of buttons) button.addEventListener('click', toggleFullscreen);
+  document.addEventListener('fullscreenchange', updateFullscreen);
+  document.addEventListener('webkitfullscreenchange', updateFullscreen);
+  updateFullscreen();
 })();
 </script>
 </body>
