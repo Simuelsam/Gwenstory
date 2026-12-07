@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Gwenstory</title>
   <style>
 /* ============================================================
@@ -6631,6 +6631,8 @@ const PREVENT_DEFAULT = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDow
 const Input = {
   held: new Set(),
   pressed: new Set(),
+  touchHeld: new Set(),
+  touchPressed: new Set(),
   init() {
     window.addEventListener('keydown', e => {
       GameAudio.resume();
@@ -6642,11 +6644,11 @@ const Input = {
     window.addEventListener('keyup', e => this.held.delete(e.code));
     window.addEventListener('blur', () => { this.held.clear(); this.pressed.clear(); });
   },
-  isDown(action) { return KEYMAP[action].some(c => this.held.has(c)); },
-  wasPressed(action) { return KEYMAP[action].some(c => this.pressed.has(c)); },
+  isDown(action) { return KEYMAP[action].some(c => this.held.has(c) || this.touchHeld.has(c)); },
+  wasPressed(action) { return KEYMAP[action].some(c => this.pressed.has(c) || this.touchPressed.has(c)); },
   /** Swallow this frame's key presses (so e.g. Space that closes a dialogue doesn't also jump). */
-  consume() { this.pressed.clear(); },
-  endFrame() { this.pressed.clear(); },
+  consume() { this.pressed.clear(); this.touchPressed.clear(); },
+  endFrame() { this.consume(); },
 };
 
 /* ---------- 3. Game state ---------- */
@@ -8150,9 +8152,15 @@ function syncSoundButton() {
 }
 
 function fitStage() {
+  const root = document.getElementById('game-root');
+  if (root.classList.contains('touch-layout')) {
+    UI.scale = 1;
+    root.style.removeProperty('transform');
+    return;
+  }
   const s = Math.min(window.innerWidth / VIEW_W, window.innerHeight / VIEW_H);
   UI.scale = s;
-  document.getElementById('game-root').style.transform = `translate(-50%, -50%) scale(${s})`;
+  root.style.transform = `translate(-50%, -50%) scale(${s})`;
 }
 
 function setupUI() {
@@ -8619,6 +8627,14 @@ function setQuickSlot(p, i, id) {
   GameAudio.play('ui');
 }
 
+function assignQuickItem(p, id) {
+  let slot = p.quick.indexOf(id);
+  if (slot < 0) slot = p.quick.indexOf(null);
+  if (slot < 0) slot = p.quick.length - 1;
+  setQuickSlot(p, slot, id);
+  addLog(`${ITEMS[id].name} set to quick slot ${slot + 1}.`, 'info');
+}
+
 /* ---------- 4. Ground drops ---------- */
 const DROP_LIFETIME = 60;     // seconds before loot disappears
 const PICKUP_DELAY = 0.45;    // can't grab loot the instant it spawns
@@ -9002,7 +9018,7 @@ function openShop(npc) {
   drawCharacter(ctx, 0, 0, npc.look, { facing: 1, state: 'stand', t: 0, weapon: null });
   ctx.restore();
   toggleWindow('win-shop', true);
-  toggleWindow('win-inv', true);
+  if (!document.getElementById('game-root').classList.contains('touch-layout')) toggleWindow('win-inv', true);
   renderShop();
 }
 
@@ -9146,11 +9162,7 @@ function setupInventoryUI() {
     e.preventDefault();
     const p = game.player, it = ITEMS[s.dataset.item];
     if (it.type !== 'consumable') return;
-    let k = p.quick.indexOf(it.id);
-    if (k < 0) k = p.quick.indexOf(null);
-    if (k < 0) k = 3;
-    setQuickSlot(p, k, it.id);
-    addLog(`${it.name} set to quick slot ${k + 1}.`, 'info');
+    assignQuickItem(p, it.id);
   });
 
   // Equipment window
@@ -18676,6 +18688,7 @@ updatePlayer = function (dt) {
     if (p.equip.accessory === 'rubberDuckCharm') spawnText(p.x, p.y - p.h - 10, 'squeak!', 'loot');
     questEvent(o => o.type === 'action' && o.act === 'doubleJump', '@a:doubleJump');
     Input.pressed.delete('Space');
+    Input.touchPressed.delete('Space');
   }
   _updatePlayerV12.apply(this, arguments);
   if (p.onGround || p.climbing) p.djUsed = false;
@@ -18751,7 +18764,7 @@ chooseOption = function (i) {
   return _chooseOptionV12.apply(this, arguments);
 };
 
-function openChat() {
+function openChat(focusNow = false) {
   if (CHAT.open) return;
   CHAT.open = true;
   Input.held.clear(); Input.pressed.clear();
@@ -18759,7 +18772,8 @@ function openChat() {
   renderChatAll();
   const inp = document.getElementById('gs-chat-input');
   inp.value = '';
-  setTimeout(() => inp.focus(), 0);
+  if (focusNow) inp.focus();
+  else setTimeout(() => inp.focus(), 0);
 }
 function closeChat() {
   if (!CHAT.open) return;
@@ -25628,6 +25642,350 @@ netHandle=function(msg) {
       renderLeaderboard();
     }
   };
+})();
+</script>
+<style>
+  #touch-controls, .touch-only { display: none; }
+  #game-root.touch-layout {
+    inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    width: auto; height: auto; border-radius: 0; transform: none; container-type: size;
+    background: radial-gradient(ellipse at 50% 45%, #35496e, #151b32 74%);
+    --touch-gutter: 8px;
+    --touch-stick: clamp(96px, 25cqw, 124px);
+    --touch-slot: clamp(34px, 10cqw, 44px);
+  }
+  .touch-layout #game {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: min(100%, 177.7778cqh); height: auto; touch-action: manipulation;
+  }
+  #game-root.touch-layout :is(#key-strip, #bars-toggle, #quest-tracker, .hud-buttons, .hud-points) { display: none; }
+  .touch-layout #hud {
+    top: 0; bottom: auto; height: 42px; padding: 0 var(--touch-gutter); gap: 8px;
+    border-top: 0; border-bottom: 1px solid #59649a; pointer-events: none;
+  }
+  .touch-layout .hud-id { min-width: 0; max-width: 46%; gap: 5px; }
+  .touch-layout .hud-names { min-width: 0; }
+  .touch-layout .lv-badge { padding: 3px 5px; font-size: 15px; white-space: nowrap; }
+  .touch-layout #hud-name, .touch-layout #hud-job { font-size: 11px; }
+  .touch-layout .hud-bars { flex-direction: column; gap: 2px; }
+  .touch-layout .bar { flex: none; height: 15px; border-width: 1px; }
+  .touch-layout :is(.bar-label, .bar-text) { top: 0; font-size: 10px; }
+  .touch-layout #exp-bar { top: 42px; bottom: auto; height: 11px; pointer-events: none; }
+  .touch-layout #exp-text { font-size: 9px; line-height: 11px; }
+  .touch-layout #location { left: var(--touch-gutter); top: 100px; max-width: calc(100% - 16px); font-size: 11px; gap: 4px; }
+  .touch-layout :is(#minimap, #buff-bar) { top: 133px; left: var(--touch-gutter); }
+  .touch-layout #minimap { width: 112px; height: auto; }
+  .touch-layout #buff-bar { top: 184px; pointer-events: none; }
+  .touch-layout #chat-log { bottom: 182px; left: var(--touch-gutter); width: min(60%, 420px); }
+  .touch-layout #chat-log .log-line { font-size: 11px; }
+  .touch-layout #chat-log .log-line:nth-last-child(n+3) { display: none; }
+  .touch-layout:not(.touch-playing) :is(#hud, #exp-bar, #location, #minimap, #buff-bar, #chat-log) { display: none; }
+
+  #game-root.touch-layout.touch-playing #touch-controls { display: block; }
+  .touch-layout .touch-only { display: inline-flex; }
+  #touch-controls button {
+    border: 1px solid #a5add4; border-radius: 10px; color: #fff7dc;
+    background: linear-gradient(#394568ed, #222a43ed); font: bold 13px var(--ui-font);
+    padding: 0 8px; min-width: 44px; min-height: 42px; touch-action: manipulation;
+  }
+  #touch-controls button:active { background: #596893; }
+  #touch-nav { position: absolute; top: 54px; right: var(--touch-gutter); left: var(--touch-gutter); display: flex; justify-content: flex-end; gap: 4px; z-index: 8; }
+  #touch-more {
+    position: absolute; top: 46px; right: 0; width: min(100%, 280px); padding: 6px;
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
+    border-radius: 12px; background: #18213a; border: 1px solid #8793b7;
+  }
+  #touch-combat { position: absolute; inset: 0; pointer-events: none; z-index: 7; }
+  #touch-stick {
+    position: absolute; left: var(--touch-gutter); bottom: var(--touch-gutter);
+    width: var(--touch-stick); aspect-ratio: 1; border-radius: 50%;
+    border: 2px solid #bdc9ec9e; background: radial-gradient(#56658c72, #202b49b8);
+    box-shadow: inset 0 0 0 7px #1d2c493f, 0 2px 12px #14192666;
+    display: grid; place-items: center; pointer-events: auto; touch-action: none;
+  }
+  #touch-stick-knob {
+    width: 44%; aspect-ratio: 1; border-radius: 50%; border: 2px solid #cfdbf5;
+    background: radial-gradient(circle at 40% 30%, #9eb4df, #4e638e);
+    box-shadow: 0 2px 8px #11183188; pointer-events: none;
+  }
+  #touch-actions { position: absolute; right: var(--touch-gutter); bottom: var(--touch-gutter); display: flex; align-items: flex-end; gap: 5px; pointer-events: auto; }
+  #touch-actions button { touch-action: none; min-height: 46px; }
+  #touch-actions [data-action="attack"] { border-radius: 50%; width: 62px; height: 62px; border-color: #ffe6a7; background: radial-gradient(#9d613b, #543347); }
+  #touch-actions [data-action="jump"] { border-radius: 50%; width: 54px; height: 54px; background: radial-gradient(#4c79a1, #2c385c); }
+  #game-root.touch-layout :is(#skillbar, #quickslots) {
+    display: none; padding: 3px; gap: 3px; z-index: 7;
+    --hotbar-slot-size: var(--touch-slot); --hotbar-icon-size: 24px;
+  }
+  #game-root.touch-layout.touch-playing:not(.touch-blocked, .touch-slots-off) #skillbar {
+    display: grid; grid-template-columns: repeat(5, var(--touch-slot)); right: var(--touch-gutter); bottom: 76px;
+  }
+  #game-root.touch-layout.touch-playing:not(.touch-blocked, .touch-slots-off) #quickslots {
+    display: flex; left: var(--touch-gutter); right: auto; bottom: calc(var(--touch-stick) + 16px);
+  }
+  .touch-layout :is(.sk-slot, .qs) { touch-action: manipulation; }
+  .touch-layout :is(.sk-slot, .qs) .key { top: auto; left: 0; bottom: 0; padding: 0 3px; line-height: 12px; }
+  .touch-layout.touch-blocked :is(#touch-combat, #touch-nav) { display: none; }
+  #game-root.touch-layout .window {
+    left: 50% !important; top: 50% !important; transform: translate(-50%, -50%);
+    max-width: calc(100% - 16px); max-height: calc(100% - 16px);
+    overflow: auto; overscroll-behavior: contain;
+  }
+  .touch-layout .win-header { position: sticky; top: 0; z-index: 2; cursor: default; }
+  .touch-layout .win-close { width: 40px; min-width: 40px; height: 36px; font-size: 18px; }
+  .touch-layout :is(.tabs, .title-buttons) { flex-wrap: wrap; }
+  .touch-layout .overlay > :is(.panel, .title-panel, .cr-panel, .cs-panel) {
+    max-width: calc(100% - 16px); max-height: calc(100% - 16px); overflow: auto;
+    overscroll-behavior: contain; padding: 12px 14px;
+  }
+  .touch-layout .logo { font-size: clamp(35px, 11cqw, 60px); }
+  .touch-layout .cr-body { flex-wrap: wrap; justify-content: center; gap: 8px; }
+  .touch-layout #cr-preview { width: 120px; height: 120px; }
+  .touch-layout #dialogue {
+    width: min(820px, calc(100% - 16px)); min-height: 0; max-height: calc(100% - 16px);
+    bottom: var(--touch-gutter); overflow: auto; z-index: 19;
+  }
+  .touch-layout .dlg-opt { min-height: 40px; }
+  #touch-dlg-close { align-self: flex-end; min-height: 36px; margin-top: 6px; }
+  .touch-layout #gs-chat {
+    left: var(--touch-gutter); bottom: var(--touch-gutter); width: min(520px, calc(100% - 16px));
+    max-height: calc(100% - 16px);
+  }
+  .touch-layout #gs-chat-head { align-items: center; }
+  .touch-layout #gs-chat-head > span:nth-child(2) { display: none; }
+  .touch-layout #gs-chat-input { min-width: 0; font-size: 16px; }
+  .touch-layout #gs-chat-send, #touch-chat-close { min-height: 40px; align-items: center; }
+  .touch-layout #win-inv .inv-grid { grid-template-columns: repeat(6, minmax(28px, 44px)); }
+  .touch-layout #win-inv .slot { max-width: 100%; }
+  #touch-item-actions { flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  #touch-item-actions button { min-height: 40px; }
+  .touch-layout #tooltip { display: none; }
+  @container (max-width: 499px) {
+    .touch-layout #game { top: 43%; }
+    .touch-layout #minimap { width: 100px; }
+    .touch-layout #buff-bar { top: 178px; }
+    .touch-layout #chat-log { bottom: 207px; }
+    #game-root.touch-layout.touch-playing:not(.touch-blocked, .touch-slots-off) #quickslots { bottom: 176px; }
+    .touch-layout .dlg-portrait { display: none; }
+    .touch-layout :is(.guide-grid, .cs-cards, .cs-panel.sub .cs-cards) { grid-template-columns: 1fr; }
+  }
+  @container (min-width: 500px) {
+    .touch-layout #location { top: 56px; }
+    .touch-layout #minimap { top: 87px; }
+    .touch-layout #buff-bar { top: 133px; }
+    .touch-layout #hud { padding-right: 46%; }
+    #touch-nav { top: 5px; left: auto; }
+    #touch-nav > button { min-height: 36px; }
+  }
+</style>
+<script>
+(() => {
+  const get = id => document.getElementById(id);
+  const root = get('game-root');
+  root.insertAdjacentHTML('beforeend', `
+    <div id="touch-controls">
+      <nav id="touch-nav" aria-label="Game menus">
+        <button type="button" data-open="btn-inv">Bag</button>
+        <button type="button" data-open="btn-quests">Quests</button>
+        <button type="button" data-open="btn-menu">Menu</button>
+        <button type="button" id="touch-more-btn" aria-expanded="false" aria-controls="touch-more">More</button>
+        <div id="touch-more" class="hidden">
+          <button type="button" data-open="btn-skills">Skills</button>
+          <button type="button" data-open="btn-equip">Equip</button>
+          <button type="button" data-open="btn-map">Map</button>
+          <button type="button" data-open="btn-stats">Stats</button>
+          <button type="button" data-open="btn-pedia">Pedia</button>
+          <button type="button" data-open="win-leaderboard">Rankings</button>
+          <button type="button" data-open="chat">Chat</button>
+          <button type="button" id="touch-slots-btn" aria-pressed="true">Hotbars</button>
+          <button type="button" data-open="help">Help</button>
+        </div>
+      </nav>
+      <div id="touch-combat">
+        <div id="touch-stick" role="group" aria-label="Movement joystick"><div id="touch-stick-knob"></div></div>
+        <div id="touch-actions">
+          <button type="button" data-action="up">Interact</button>
+          <button type="button" data-action="jump">Jump</button>
+          <button type="button" data-action="attack">Attack</button>
+        </div>
+      </div>
+    </div>`);
+
+  const coarse = matchMedia('(pointer: coarse)');
+  const phoneOrTablet = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const stick = get('touch-stick');
+  const knob = get('touch-stick-knob');
+  const actions = get('touch-actions');
+  const more = get('touch-more');
+  const moreButton = get('touch-more-btn');
+  const directionCodes = ['left', 'right', 'up', 'down'].map(action => KEYMAP[action][0]);
+  let pointer = null;
+  let enabled = false;
+  let selectedItem = null;
+
+  function closeMore() {
+    more.classList.add('hidden');
+    moreButton.setAttribute('aria-expanded', 'false');
+  }
+  function releaseStick() {
+    const id = pointer;
+    pointer = null;
+    for (const code of directionCodes) Input.touchHeld.delete(code);
+    knob.style.transform = '';
+    if (id !== null && stick.hasPointerCapture(id)) stick.releasePointerCapture(id);
+  }
+  function resetTouch() {
+    releaseStick();
+    Input.touchHeld.clear();
+    Input.touchPressed.clear();
+  }
+  function detectLayout() {
+    const next = phoneOrTablet || coarse.matches;
+    if (next !== enabled) resetTouch();
+    enabled = next;
+    root.classList.toggle('touch-layout', enabled);
+    fitStage();
+  }
+  function blocked() {
+    return game.state !== 'playing' || game.dialogue || game.transition || CHAT.open ||
+      root.querySelector('.window:not(.hidden), .overlay:not(.hidden), #account-panel[open]');
+  }
+  function syncControls() {
+    if (!enabled) return;
+    const playing = game.state === 'playing' && !!game.player;
+    const busy = !!blocked();
+    root.classList.toggle('touch-playing', playing);
+    root.classList.toggle('touch-blocked', busy);
+    if (busy) { resetTouch(); closeMore(); }
+    if (get('win-inv').classList.contains('hidden')) clearItemSelection();
+  }
+
+  function steer(e) {
+    const bounds = stick.getBoundingClientRect();
+    const radius = bounds.width * 0.32;
+    if (!radius) return;
+    const x = (e.clientX - bounds.left - bounds.width / 2) / radius;
+    const y = (e.clientY - bounds.top - bounds.height / 2) / radius;
+    const limit = Math.max(1, Math.hypot(x, y));
+    knob.style.transform = `translate(${x * radius / limit}px, ${y * radius / limit}px)`;
+    const directions = [x / limit < -0.32, x / limit > 0.32, y / limit < -0.42, y / limit > 0.42];
+    directionCodes.forEach((code, i) => {
+      if (directions[i]) {
+        if (!Input.touchHeld.has(code)) Input.touchPressed.add(code);
+        Input.touchHeld.add(code);
+      } else Input.touchHeld.delete(code);
+    });
+  }
+  stick.addEventListener('pointerdown', e => {
+    if (!enabled || pointer !== null || e.button !== 0 || blocked()) return;
+    e.preventDefault();
+    GameAudio.resume();
+    pointer = e.pointerId;
+    stick.setPointerCapture(pointer);
+    steer(e);
+  });
+  stick.addEventListener('pointermove', e => { if (e.pointerId === pointer) steer(e); });
+  stick.addEventListener('pointerup', e => { if (e.pointerId === pointer) releaseStick(); });
+  for (const event of ['pointercancel', 'lostpointercapture']) stick.addEventListener(event, e => {
+    if (e.pointerId === pointer) resetTouch();
+  });
+  stick.addEventListener('contextmenu', e => e.preventDefault());
+  window.addEventListener('blur', resetTouch);
+  window.addEventListener('resize', releaseStick);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) resetTouch(); });
+  coarse.addEventListener('change', detectLayout);
+
+  function pressAction(e) {
+    const action = e.target.closest('[data-action]')?.dataset.action;
+    if (!action || !enabled || blocked()) return;
+    GameAudio.resume();
+    Input.touchPressed.add(KEYMAP[action][0]);
+  }
+  actions.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || !e.target.closest('[data-action]')) return;
+    e.preventDefault();
+    pressAction(e);
+  });
+  actions.addEventListener('click', e => { if (e.detail === 0) pressAction(e); });
+
+  moreButton.addEventListener('click', () => {
+    const open = more.classList.toggle('hidden') === false;
+    moreButton.setAttribute('aria-expanded', String(open));
+  });
+  get('touch-slots-btn').addEventListener('click', e => {
+    const hidden = root.classList.toggle('touch-slots-off');
+    e.currentTarget.setAttribute('aria-pressed', String(!hidden));
+    closeMore();
+  });
+  get('touch-nav').addEventListener('click', e => {
+    const target = e.target.closest('[data-open]')?.dataset.open;
+    if (!target || game.state !== 'playing' || game.dialogue || game.transition) return;
+    closeMore();
+    resetTouch();
+    if (target === 'chat') openChat(true);
+    else if (target === 'help') openHelp('controls');
+    else if (target === 'win-leaderboard') toggleWindow(target);
+    else get(target).click();
+  });
+
+  get('gs-chat-head').insertAdjacentHTML('beforeend', '<button type="button" id="touch-chat-close" class="mini-btn touch-only">Close</button>');
+  get('touch-chat-close').addEventListener('click', closeChat);
+  get('dialogue').querySelector('.dlg-main').insertAdjacentHTML('beforeend', '<button type="button" id="touch-dlg-close" class="mini-btn touch-only">Close</button>');
+  get('touch-dlg-close').addEventListener('click', e => { e.stopPropagation(); closeDialogue(); });
+  const guide = root.querySelector('#win-help [data-page="controls"] .guide-grid');
+  guide?.insertAdjacentHTML('afterbegin', '<section class="guide-section touch-only"><div><h4>Touch controls</h4><p>Drag the joystick to move or climb. Hold down and tap Jump to drop through platforms. Tap Interact near NPCs or portals. Tap a skill or potion slot to use it.</p></div></section>');
+
+  const grid = get('inv-grid');
+  grid.insertAdjacentHTML('afterend', `<div id="touch-item-actions" class="touch-only hidden">
+    <span id="touch-item-name"></span><button type="button" class="mini-btn" id="touch-item-use"></button>
+    <button type="button" class="mini-btn" id="touch-item-bind">Add to hotbar</button>
+  </div>`);
+  const itemActions = get('touch-item-actions');
+  const itemUse = get('touch-item-use');
+  const itemBind = get('touch-item-bind');
+  function clearItemSelection() {
+    if (!selectedItem) return;
+    selectedItem = null;
+    itemActions.classList.add('hidden');
+  }
+  grid.addEventListener('click', e => {
+    if (!enabled || !game.player) return;
+    const slot = e.target.closest('.slot[data-item]');
+    const item = ITEMS[slot?.dataset.item];
+    clearItemSelection();
+    if (!item || !['equip', 'consumable'].includes(item.type)) return;
+    selectedItem = { id: item.id, index: +slot.dataset.i, tab: UI.invTab };
+    get('touch-item-name').textContent = item.name;
+    itemUse.textContent = item.type === 'equip' ? 'Equip' : 'Use';
+    itemBind.classList.toggle('hidden', item.type !== 'consumable');
+    itemActions.classList.remove('hidden');
+  });
+  get('inv-tabs').addEventListener('click', clearItemSelection);
+  function validSelection() {
+    if (!selectedItem || !game.player) return null;
+    const { id, index, tab } = selectedItem;
+    return UI.invTab === tab && game.player.inv[tab]?.[index]?.id === id ? selectedItem : null;
+  }
+  itemUse.addEventListener('click', () => {
+    const selected = validSelection();
+    clearItemSelection();
+    if (!selected) return;
+    if (ITEMS[selected.id].type === 'equip') equipFromSlot(game.player, selected.index);
+    else useItem(game.player, selected.id);
+  });
+  itemBind.addEventListener('click', () => {
+    const selected = validSelection();
+    clearItemSelection();
+    if (selected) assignQuickItem(game.player, selected.id);
+  });
+
+  const previousUpdate = update;
+  update = function (dt) {
+    if (enabled && blocked()) resetTouch();
+    previousUpdate.apply(this, arguments);
+    syncControls();
+  };
+  detectLayout();
 })();
 </script>
 </body>
