@@ -6357,12 +6357,38 @@ function drawStonePlatform(ctx, pl, T) {
 }
 
 /* ---------- 4. Backgrounds ---------- */
-function bgSunAndClouds(ctx, cam, t, sunX, sunY, sunCol, r) {
-  sunY += sunSink(game.map);
-  const glow = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, r * 3);
-  glow.addColorStop(0, sunCol); glow.addColorStop(1, 'rgba(255,240,200,0)');
-  ctx.fillStyle = glow; ctx.fillRect(sunX - r * 3, sunY - r * 3, r * 6, r * 6);
-  ctx.fillStyle = '#fff4d6'; ctx.beginPath(); ctx.arc(sunX, sunY, r, 0, Math.PI * 2); ctx.fill();
+function drawBackgroundMoon(ctx, cam, y, r, opacity = 1) {
+  const x = VIEW_W * (980 / 1280) - Math.min(VIEW_W * 0.15, cam.x * 0.02);
+  const glowRadius = r * (160 / 52);
+  const g = ctx.createRadialGradient(x, y, r * (20 / 52), x, y, glowRadius);
+  g.addColorStop(0, 'rgba(255,250,220,0.5)'); g.addColorStop(1, 'rgba(255,250,220,0)');
+  ctx.save();
+  ctx.globalAlpha *= opacity;
+  ctx.fillStyle = g;
+  ctx.fillRect(x - glowRadius, y - glowRadius, glowRadius * 2, glowRadius * 2);
+  ctx.fillStyle = '#fff8dc';
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(200,190,160,0.35)';
+  const s = r / 52;
+  for (const [ox, oy, crater] of [[-14, -10, 10], [16, 8, 7], [-4, 20, 6], [20, -18, 5]]) {
+    ctx.beginPath(); ctx.arc(x + ox * s, y + oy * s, crater * s, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function bgSunAndClouds(ctx, cam, t, sunX, sunY, sunCol, r, core = '#fff4d6', glowRadius = r * 3) {
+  const night = mapHasDayCycle(game.map) ? dayInfo().night : 0;
+  if (night < 1) {
+    sunY += night * 480;
+    const glow = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, glowRadius);
+    glow.addColorStop(0, sunCol); glow.addColorStop(1, 'rgba(255,240,200,0)');
+    ctx.save();
+    ctx.globalAlpha *= 1 - night;
+    ctx.fillStyle = glow;
+    ctx.fillRect(sunX - glowRadius, sunY - glowRadius, glowRadius * 2, glowRadius * 2);
+    ctx.fillStyle = core; ctx.beginPath(); ctx.arc(sunX, sunY, r, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
   const span = VIEW_W + 600;
   for (const c of game.clouds) {
     let x = (c.x + t * c.speed - cam.x * 0.25) % span;
@@ -6442,14 +6468,7 @@ const BG_RENDERERS = {
       const r = rng() < 0.1 ? 1.8 : 1;
       ctx.fillRect(x, y, r, r);
     }
-    // moon
-    const mx = 980 - cam.x * 0.02, my = 140 - cam.y * 0.03;
-    const mg = ctx.createRadialGradient(mx, my, 20, mx, my, 160);
-    mg.addColorStop(0, 'rgba(255,250,220,0.5)'); mg.addColorStop(1, 'rgba(255,250,220,0)');
-    ctx.fillStyle = mg; ctx.fillRect(mx - 160, my - 160, 320, 320);
-    ctx.fillStyle = '#fff8dc'; ctx.beginPath(); ctx.arc(mx, my, 52, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(200,190,160,0.35)';
-    for (const [ox, oy, r] of [[-14, -10, 10], [16, 8, 7], [-4, 20, 6], [20, -18, 5]]) { ctx.beginPath(); ctx.arc(mx + ox, my + oy, r, 0, Math.PI * 2); ctx.fill(); }
+    drawBackgroundMoon(ctx, cam, 140 - cam.y * 0.03, 52);
     // pine silhouettes
     const layers = [[0.15, T.hillFar, 420, 70, 160], [0.4, T.hillMid, 500, 95, 220]];
     for (const [par, col, baseY, spacing, height] of layers) {
@@ -7583,6 +7602,8 @@ function render() {
   const ctx = game.ctx, map = game.map, cam = game.camera, t = game.time;
   if (!map) return;
   renderBackground(ctx, map, cam, t);
+  if (map.theme.bg === 'night') renderNightOverlay(ctx);
+  else renderBackgroundLighting(ctx, map, cam, t);
 
   ctx.save();
   ctx.translate(Math.round(-cam.x + cam.sx), Math.round(-cam.y + cam.sy));
@@ -7646,8 +7667,6 @@ function render() {
   if (game.debug) renderDebug(ctx);
   ctx.restore();
 
-  renderDayNight(ctx, map, cam, t);
-  if (map.theme.bg === 'night') renderNightOverlay(ctx);
   renderWeather(ctx, map, t);
   renderBossBar(ctx);
   if (game.flash > 0) {
@@ -7669,26 +7688,24 @@ function renderBackground(ctx, map, cam, t) {
   sky.addColorStop(1, T.skyBottom);
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  renderSkyStars(ctx, map, cam, t);
+  const night = mapHasDayCycle(map) ? dayInfo().night : 0;
+  if (night > 0) {
+    const nightSky = ctx.createLinearGradient(0, 0, 0, VIEW_H);
+    nightSky.addColorStop(0, '#121b46');
+    nightSky.addColorStop(1, '#6975a9');
+    ctx.save();
+    ctx.globalAlpha *= night;
+    ctx.fillStyle = nightSky;
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.restore();
+    renderSkyStars(ctx, t, night);
+    drawBackgroundMoon(ctx, cam, Math.max(58, 140 - cam.y * 0.03), 38, night);
+  }
 
-  if (T.bg === 'forest') { renderForestBackground(ctx, map, cam, t); return; }
+  if (T.bg === 'forest') { renderForestBackground(ctx, map, cam, t, night); return; }
   if (BG_RENDERERS[T.bg]) { BG_RENDERERS[T.bg](ctx, map, cam, t); return; }
 
-  const sunX = 1040 - cam.x * 0.03, sunY = 120 - cam.y * 0.05 + sunSink(map);
-  const glow = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 130);
-  glow.addColorStop(0, 'rgba(255,250,200,0.9)');
-  glow.addColorStop(1, 'rgba(255,250,200,0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(sunX - 130, sunY - 130, 260, 260);
-  ctx.fillStyle = '#fff6c2';
-  ctx.beginPath(); ctx.arc(sunX, sunY, 42, 0, Math.PI * 2); ctx.fill();
-
-  const span = VIEW_W + 600;
-  for (const c of game.clouds) {
-    let x = (c.x + t * c.speed - cam.x * 0.25) % span;
-    if (x < 0) x += span;
-    drawCloud(ctx, x - 300, c.y - cam.y * 0.1, c.s, c.alpha);
-  }
+  bgSunAndClouds(ctx, cam, t, 1040 - cam.x * 0.03, 120 - cam.y * 0.05, 'rgba(255,250,200,0.9)', 42, '#fff6c2', 130);
 
   const horizon = 470 - cam.y * 0.25;
   ctx.fillStyle = T.hillFar;
@@ -7729,9 +7746,10 @@ function renderBackground(ctx, map, cam, t) {
   }
 }
 
-function renderForestBackground(ctx, map, cam, t) {
+function renderForestBackground(ctx, map, cam, t, night) {
   const T = map.theme;
   ctx.save();
+  ctx.globalAlpha *= 1 - night;
   for (let i = 0; i < 5; i++) {
     const x = ((i * 310 - cam.x * 0.08) % 1600 + 1600) % 1600 - 160;
     ctx.fillStyle = `rgba(255,255,220,${0.07 + 0.03 * Math.sin(t * 0.7 + i)})`;
@@ -8082,9 +8100,6 @@ function setKeyStrip(show) {
   document.getElementById('opt-keystrip').checked = show;
   try { localStorage.setItem('gwenstory_keystrip', show ? '1' : '0'); } catch (e) { /* ignore */ }
 }
-
-/** How far the sun has dropped below the horizon (px) for the day/night cycle. */
-function sunSink(map) { return mapHasDayCycle(map) && game.state !== 'title' ? dayInfo().night * 480 : 0; }
 
 function updateLocationLabel() {
   const m = game.map;
@@ -11507,10 +11522,8 @@ function updateDayNight(dt) {
   if (el.textContent !== txt) el.textContent = txt;
 }
 
-/** Stars over the sky at night (drawn right after the background). */
-function renderSkyStars(ctx, map, cam, t) {
-  if (!mapHasDayCycle(map)) return;
-  const { night } = dayInfo();
+/** Stars drawn above the sky gradient and behind the distant scenery. */
+function renderSkyStars(ctx, t, night) {
   if (night < 0.05) return;
   const rng = mulberry32(7);
   for (let i = 0; i < 90; i++) {
@@ -11521,15 +11534,15 @@ function renderSkyStars(ctx, map, cam, t) {
   }
 }
 
-/** Darken the world at night, warm it at dusk, then add glowing lights. */
-function renderDayNight(ctx, map, cam, t) {
+/** Apply the time of day to the background before any gameplay objects are drawn. */
+function renderBackgroundLighting(ctx, map, cam, t) {
   if (!mapHasDayCycle(map)) return;
   const { night, dusk } = dayInfo();
   if (dusk > 0.01) { ctx.fillStyle = `rgba(255,140,60,${0.16 * dusk})`; ctx.fillRect(0, 0, VIEW_W, VIEW_H); }
   if (night < 0.02) return;
-  ctx.fillStyle = `rgba(16,22,70,${0.48 * night})`;
+  ctx.fillStyle = `rgba(16,22,70,${0.34 * night})`;
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  // Light sources glow through the darkness
+  // Ambient lights sit behind the gameplay layer.
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   const ox = -cam.x + cam.sx, oy = -cam.y + cam.sy;
@@ -11549,10 +11562,6 @@ function renderDayNight(ctx, map, cam, t) {
     else if (d.type === 'crystal') glow(d.x, d.y - 24, 70, '160,220,255', 0.35 * night);
     else if (d.type === 'fountain') glow(d.x, d.y - 40, 80, '120,190,255', 0.18 * night);
   }
-  for (const pt of game.portals) glow(pt.x, pt.y - 48, 110, portalLocked(pt) ? '150,150,170' : '190,140,255', 0.4 * night);
-  for (const pr of game.projectiles) glow(pr.x, pr.y, 60, '255,230,170', 0.35 * night);
-  const p = game.player;
-  if (p && game.state !== 'title') glow(p.x, p.y - 30, 150, '255,235,200', 0.22 * night);   // a little personal glow
   ctx.restore();
 }
 
