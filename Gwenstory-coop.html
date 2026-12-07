@@ -6565,7 +6565,8 @@ const EXTRA_ICONS = {
  * ============================================================ */
 
 /* ---------- 1. Constants & helpers ---------- */
-const VIEW_W = 1280, VIEW_H = 720;
+const DESKTOP_VIEW_W = 1280, DESKTOP_VIEW_H = 720;
+let VIEW_W = DESKTOP_VIEW_W, VIEW_H = DESKTOP_VIEW_H;
 const PHYS = {
   gravity: 1900, maxFall: 950,
   walkSpeed: 230, groundAccel: 2800, airAccel: 900,
@@ -8155,7 +8156,22 @@ function syncSoundButton() {
 
 function fitStage() {
   const root = document.getElementById('game-root');
-  if (root.classList.contains('touch-layout')) {
+  const mobile = root.classList.contains('touch-layout');
+  const width = mobile ? root.clientWidth : DESKTOP_VIEW_W;
+  const height = mobile ? root.clientHeight : DESKTOP_VIEW_H;
+  if (width && height) {
+    const viewHeight = mobile && width < height ? 960 : DESKTOP_VIEW_H;
+    const viewWidth = Math.max(1, Math.round(width / height * viewHeight));
+    if (viewWidth !== VIEW_W || viewHeight !== VIEW_H) {
+      VIEW_W = viewWidth;
+      VIEW_H = viewHeight;
+      const canvas = document.getElementById('game');
+      canvas.width = VIEW_W;
+      canvas.height = VIEW_H;
+      if (game.map) snapCamera();
+    }
+  }
+  if (mobile) {
     UI.scale = 1;
     root.style.removeProperty('transform');
     return;
@@ -13190,6 +13206,8 @@ function onBossKilled(m) {
   GameAudio.play('questDone');
 }
 
+function bossBarY() { return VIEW_W < 640 ? Math.round(VIEW_H * 0.34) : 156; }
+
 /** Big HP bar at the top of the screen when a boss or mini-boss is nearby. */
 function renderBossBar(ctx) {
   const p = game.player;
@@ -13202,16 +13220,18 @@ function renderBossBar(ctx) {
   }
   if (!m) return;
   const d = m.def, boss = d.rank === 'boss';
-  const W = 560, H = 18, x = (VIEW_W - W) / 2, y = 156;
+  const W = clamp(VIEW_W - 32, 24, 560), H = 18, x = (VIEW_W - W) / 2, y = bossBarY();
   ctx.save();
   ctx.fillStyle = 'rgba(15,12,30,0.78)';
   roundRectPath(ctx, x - 10, y - 26, W + 20, H + 36, 12); ctx.fill();
   ctx.strokeStyle = boss ? '#ff4d5e' : '#ffb347'; ctx.lineWidth = 2; ctx.stroke();
   ctx.font = 'bold 14px "Trebuchet MS", sans-serif'; ctx.textBaseline = 'middle';
   ctx.fillStyle = boss ? '#ff8a8a' : '#ffd08a'; ctx.textAlign = 'left';
-  ctx.fillText(`${boss ? '☠ BOSS' : '⚔ MINI-BOSS'}  Lv.${d.level} ${d.name}${m.enraged ? '  🔥ENRAGED' : ''}`, x, y - 12);
+  const hpLabel = `${Math.max(0, Math.ceil(m.hp)).toLocaleString()} / ${d.hp.toLocaleString()}`;
+  const hpWidth = Math.min(ctx.measureText(hpLabel).width, W * 0.4);
+  ctx.fillText(`${boss ? '☠ BOSS' : '⚔ MINI-BOSS'}  Lv.${d.level} ${d.name}${m.enraged ? '  🔥ENRAGED' : ''}`, x, y - 12, W - hpWidth - 8);
   ctx.textAlign = 'right'; ctx.fillStyle = '#ffffff';
-  ctx.fillText(`${Math.max(0, Math.ceil(m.hp)).toLocaleString()} / ${d.hp.toLocaleString()}`, x + W, y - 12);
+  ctx.fillText(hpLabel, x + W, y - 12, hpWidth);
   ctx.fillStyle = '#3a1a24'; roundRectPath(ctx, x, y, W, H, 8); ctx.fill();
   const k = clamp(m.hp / d.hp, 0, 1);
   const g = ctx.createLinearGradient(x, 0, x + W, 0);
@@ -19957,12 +19977,12 @@ renderBossBar = function (ctx) {
   const txt = n === 1 ? '👥 Solo · normal HP & rewards' : `👥 Party of ${n} · HP ×${k.hp.toFixed(1)} · EXP ×${k.exp.toFixed(1)} · Gold ×${k.gold.toFixed(1)} · Drops ×${k.drop.toFixed(2)}`;
   ctx.save();
   ctx.font = 'bold 12px "Trebuchet MS", sans-serif';
-  const w = ctx.measureText(txt).width + 22, y = 192;
+  const w = Math.min(ctx.measureText(txt).width + 22, Math.max(24, VIEW_W - 32)), y = bossBarY() + 36;
   ctx.fillStyle = n === 1 ? 'rgba(15,12,30,0.7)' : 'rgba(40,20,80,0.85)';
   roundRectPath(ctx, VIEW_W / 2 - w / 2, y - 11, w, 22, 11); ctx.fill();
   ctx.strokeStyle = n === 1 ? '#59649a' : '#c48cff'; ctx.lineWidth = 1.5; ctx.stroke();
   ctx.fillStyle = n === 1 ? '#c8d0f0' : '#f0e0ff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(txt, VIEW_W / 2, y);
+  ctx.fillText(txt, VIEW_W / 2, y, w - 22);
   ctx.restore();
 };
 // Boss defeated message mentions the party bonus
@@ -21166,6 +21186,9 @@ if (NET_CAN) netConnect();
   };
   NET.drawPartyEffects=function(ctx,t){
     if(!fx||mode==='off'||(!effects.length&&!shots.length))return;
+    if(layer.width!==VIEW_W||layer.height!==VIEW_H){
+      layer.width=VIEW_W;layer.height=VIEW_H;
+    }
     const cam=game.camera, x=Math.round(-cam.x+cam.sx), y=Math.round(-cam.y+cam.sy);
     fx.clearRect(0,0,VIEW_W,VIEW_H);
     fx.save(); fx.translate(x,y);
@@ -25664,8 +25687,7 @@ netHandle=function(msg) {
     --touch-potion-slot: clamp(28px, 8cqw, 34px);
   }
   .touch-layout #game {
-    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-    width: min(100%, 177.7778cqh); height: auto; touch-action: manipulation;
+    position: absolute; inset: 0; width: 100%; height: 100%; touch-action: manipulation;
   }
   #game-root.touch-layout :is(#key-strip, #bars-toggle, #quest-tracker, .hud-buttons, .hud-points) { display: none; }
   .touch-layout #hud {
@@ -25681,14 +25703,27 @@ netHandle=function(msg) {
   .touch-layout :is(.bar-label, .bar-text) { top: 0; font-size: 10px; }
   .touch-layout #exp-bar { top: 42px; bottom: auto; height: 11px; pointer-events: none; }
   .touch-layout #exp-text { font-size: 9px; line-height: 11px; }
-  .touch-layout #location { left: var(--touch-gutter); top: 100px; max-width: calc(100% - 16px); font-size: 11px; gap: 4px; }
+  .touch-layout #location { left: var(--touch-gutter); top: 100px; max-width: calc(100% - 126px); font-size: 11px; gap: 4px; }
+  .touch-layout #party-badge {
+    position: absolute; top: 100px; right: var(--touch-gutter); z-index: 5;
+    margin-left: 0; min-height: 28px;
+  }
+  .touch-layout #teammate-hud {
+    top: 134px; right: var(--touch-gutter); left: auto; z-index: 5;
+    width: min(42%, 170px); max-height: min(23cqh, 130px);
+    padding: 4px 7px; overflow-y: auto; overscroll-behavior: contain;
+  }
+  .touch-layout #teammate-hud .teammate-row { font-size: 11px; line-height: 14px; }
   .touch-layout :is(#minimap, #buff-bar) { top: 133px; left: var(--touch-gutter); }
   .touch-layout #minimap { width: 112px; height: auto; }
   .touch-layout #buff-bar { top: 184px; pointer-events: none; }
-  .touch-layout #chat-log { bottom: 182px; left: var(--touch-gutter); width: min(60%, 420px); }
+  .touch-layout #chat-log {
+    bottom: calc(var(--touch-stick) + 2 * var(--touch-potion-slot) + 32px);
+    left: var(--touch-gutter); width: min(60%, 420px);
+  }
   .touch-layout #chat-log .log-line { font-size: 11px; }
   .touch-layout #chat-log .log-line:nth-last-child(n+3) { display: none; }
-  .touch-layout:not(.touch-playing) :is(#hud, #exp-bar, #location, #minimap, #buff-bar, #chat-log) { display: none; }
+  .touch-layout:not(.touch-playing) :is(#hud, #exp-bar, #location, #minimap, #buff-bar, #chat-log, #party-badge, #teammate-hud) { display: none; }
 
   #game-root.touch-layout.touch-playing #touch-controls { display: block; }
   .touch-layout .touch-only { display: inline-flex; }
@@ -25723,19 +25758,21 @@ netHandle=function(msg) {
   #touch-actions [data-action="jump"] { border-radius: 50%; width: 54px; height: 54px; background: radial-gradient(#4c79a1, #2c385c); }
   #game-root.touch-layout :is(#skillbar, #quickslots) {
     display: none; padding: 3px; gap: 3px; z-index: 7;
+    grid-template-columns: repeat(2, var(--hotbar-slot-size));
     --hotbar-slot-size: var(--touch-slot); --hotbar-icon-size: 24px;
   }
   #game-root.touch-layout.touch-playing:not(.touch-blocked, .touch-slots-off) #skillbar {
-    display: flex; align-items: center; right: var(--touch-gutter); bottom: 76px;
+    display: grid; right: var(--touch-gutter); bottom: 76px;
   }
   #game-root.touch-layout.touch-playing:not(.touch-blocked, .touch-slots-off) #quickslots {
-    display: flex; left: var(--touch-gutter); right: auto; bottom: calc(var(--touch-stick) + 31px);
+    display: grid; left: var(--touch-gutter); right: auto; bottom: calc(var(--touch-stick) + 16px);
     --hotbar-slot-size: var(--touch-potion-slot); --hotbar-icon-size: 18px;
   }
   .touch-layout #skillbar > .sk-slot { display: none; }
   .touch-layout #skillbar[data-page="1"] > [data-mobile-page="1"],
   .touch-layout #skillbar[data-page="2"] > [data-mobile-page="2"] { display: flex; }
   .touch-layout #touch-skill-page {
+    position: absolute; right: calc(100% + 5px); top: 50%; transform: translateY(-50%);
     justify-content: center; align-items: center; width: 42px; height: var(--touch-slot);
     padding: 0; border: 1px solid #a5add4; border-radius: 8px;
     background: #394568; color: #fff7dc; font: bold 12px var(--ui-font); touch-action: manipulation;
@@ -25781,18 +25818,20 @@ netHandle=function(msg) {
   #touch-item-actions { flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   #touch-item-actions button { min-height: 40px; }
   .touch-layout #tooltip { display: none; }
-  @container (max-width: 499px) {
-    .touch-layout #game { top: 43%; }
+  @container (max-width: 599px) {
     .touch-layout #minimap { width: 100px; }
     .touch-layout #buff-bar { top: 178px; }
-    .touch-layout #chat-log { bottom: 207px; }
     .touch-layout .dlg-portrait { display: none; }
     .touch-layout :is(.guide-grid, .cs-cards, .cs-panel.sub .cs-cards) { grid-template-columns: 1fr; }
   }
-  @container (min-width: 500px) {
-    .touch-layout #location { top: 56px; }
-    .touch-layout #minimap { top: 87px; }
+  @container (min-width: 600px) {
+    .touch-layout :is(#location, #party-badge) { top: 56px; }
+    .touch-layout :is(#minimap, #teammate-hud) { top: 87px; }
     .touch-layout #buff-bar { top: 133px; }
+    .touch-layout #chat-log {
+      left: calc(var(--touch-stick) + 2 * var(--touch-gutter));
+      bottom: 16px; width: min(calc(100% - var(--touch-stick) - 220px), 420px);
+    }
     .touch-layout #hud { padding-right: 46%; }
     #touch-nav { top: 5px; left: auto; }
     #touch-nav > button { min-height: 36px; }
@@ -25840,6 +25879,8 @@ netHandle=function(msg) {
   const actions = get('touch-actions');
   const more = get('touch-more');
   const moreButton = get('touch-more-btn');
+  const partyBadge = get('party-badge');
+  const locationStrip = get('location');
   const skillbar = get('skillbar');
   skillbar.insertAdjacentHTML('beforeend', '<button type="button" id="touch-skill-page" class="touch-only"></button>');
   const skillPageButton = get('touch-skill-page');
@@ -25885,7 +25926,10 @@ netHandle=function(msg) {
   }
   function detectLayout() {
     const next = phoneOrTablet || coarse.matches;
-    if (next !== enabled) resetTouch();
+    if (next !== enabled) {
+      resetTouch();
+      (next ? root : locationStrip).append(partyBadge);
+    }
     enabled = next;
     root.classList.toggle('touch-layout', enabled);
     fitStage();
